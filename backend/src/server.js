@@ -90,3 +90,4 @@ app.use((err, _req, res, _next) => {
 app.listen(PORT, () => {
   console.log(`NextRole API running on port ${PORT} (env: ${process.env.NODE_ENV || 'development'})`);
 });
+module.exports = app;

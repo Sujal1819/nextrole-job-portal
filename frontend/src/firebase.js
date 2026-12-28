@@ -1,12 +1,16 @@
-import { getApp, getApps, initializeApp } from 'firebase/app';
+/**
+ * Firebase Client SDK Setup (Google Sign-In + Phone OTP Verification)
+ * Configure these variables in `frontend/.env` (local) or your hosting provider (Vercel/Netlify).
+ */
+import { initializeApp, getApps, getApp } from 'firebase/app';
 import {
   getAuth,
   GoogleAuthProvider,
-  onAuthStateChanged,
   RecaptchaVerifier,
-  signInWithPhoneNumber,
   signInWithPopup,
+  signInWithPhoneNumber,
   signOut,
+  onAuthStateChanged,
 } from 'firebase/auth';
 
 const firebaseConfig = {
@@ -16,7 +20,6 @@ const firebaseConfig = {
   storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || '',
   messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || '',
   appId: import.meta.env.VITE_FIREBASE_APP_ID || '',
-  measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID || '',
 };
 
 export const isFirebaseAuthConfigured = Boolean(
@@ -26,11 +29,12 @@ export const isFirebaseAuthConfigured = Boolean(
     firebaseConfig.appId
 );
 
+let app = null;
 let auth = null;
 let googleProvider = null;
 
 if (isFirebaseAuthConfigured) {
-  const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
+  app = getApps().length ? getApp() : initializeApp(firebaseConfig);
   auth = getAuth(app);
   googleProvider = new GoogleAuthProvider();
   googleProvider.setCustomParameters({ prompt: 'select_account' });
@@ -39,9 +43,9 @@ if (isFirebaseAuthConfigured) {
 export {
   auth,
   googleProvider,
-  onAuthStateChanged,
   RecaptchaVerifier,
-  signInWithPhoneNumber,
   signInWithPopup,
+  signInWithPhoneNumber,
   signOut,
+  onAuthStateChanged,
 };
