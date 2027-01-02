@@ -88,4 +88,17 @@ if (!process.env.VERCEL) {
   });
 }
 
+const { syncExternalJobs } = require('./services/jobSync');
+
+// Only bind port & local timer when NOT running inside Vercel Serverless Functions
+if (!process.env.VERCEL) {
+  app.listen(PORT, () => {
+    console.log(`NextRole API running on port ${PORT} (env: ${process.env.NODE_ENV || 'development'})`);
+  });
+
+  setInterval(() => {
+    syncExternalJobs().catch((err) => console.error('Scheduled sync error:', err.message));
+  }, 30 * 60 * 1000);
+}
+
 module.exports = app;

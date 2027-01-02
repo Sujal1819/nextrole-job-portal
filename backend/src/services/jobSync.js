@@ -194,29 +194,40 @@ async function fetchIndianAPIJobs() {
   });
 }
 
-async function syncExternalJobs() {
+const JSEARCH_COOLDOWN_MS = 18 * 60 * 60 * 1000; // 18 hours (preserves 200/mo free quota)
+
+async function syncExternalJobs({ forceJSearch = false } = {}) {
   const db = getDb();
+  const prevMetaSnap = await db.collection('meta').doc('jobSync').get();
+  const prevMeta = prevMetaSnap.exists ? prevMetaSnap.data() : {};
+
+  const lastJSearchAt = prevMeta.lastJSearchSyncedAt
+    ? new Date(prevMeta.lastJSearchSyncedAt).getTime()
+    : 0;
+  const shouldRunJSearch = forceJSearch || Date.now() - lastJSearchAt >= JSEARCH_COOLDOWN_MS;
+
   const errors = [];
   let jsearchJobs = [];
   let indianApiJobs = [];
 
-  // Rotate category per run so we stay well within free API rate limits
-  const rotationOffset = Math.floor(Date.now() / (30 * 60 * 1000)) % JOB_CATEGORIES.length;
+  if (shouldRunJSearch) {
+    const rotationOffset = Math.floor(Date.now() / JSEARCH_COOLDOWN_MS) % JOB_CATEGORIES.length;
+    for (let i = 0; i < TARGET_CITIES.length; i += 1) {
+      const cityObj = TARGET_CITIES[i];
+      const cat = JOB_CATEGORIES[(i + rotationOffset) % JOB_CATEGORIES.length];
 
-  for (let i = 0; i < TARGET_CITIES.length; i += 1) {
-    const cityObj = TARGET_CITIES[i];
-    const cat = JOB_CATEGORIES[(i + rotationOffset) % JOB_CATEGORIES.length];
-
-    try {
-      const res = await fetchJSearchForCity(cityObj, cat);
-      jsearchJobs.push(...res);
-    } catch (err) {
-      console.error(`[Sync] JSearch (${cityObj.name}):`, err.message);
-      errors.push({ source: `jsearch-${cityObj.name}`, error: err.message });
+      try {
+        const res = await fetchJSearchForCity(cityObj, cat);
+        jsearchJobs.push(...res);
+      } catch (err) {
+        console.error(`[Sync] JSearch (${cityObj.name}):`, err.message);
+        errors.push({ source: `jsearch-${cityObj.name}`, error: err.message });
+      }
+      await sleep(350);
     }
-    await sleep(350);
   }
 
+  // IndianAPI runs on every 30-minute cycle
   try {
     indianApiJobs = await fetchIndianAPIJobs();
   } catch (err) {
@@ -227,20 +238,6 @@ async function syncExternalJobs() {
   const combined = [...jsearchJobs, ...indianApiJobs].filter(
     (j) => j.id && j.title && j.externalApplyUrl
   );
-
-  // Remove old Remotive / Arbeitnow overseas entries once new Indian jobs arrive
-  if (combined.length > 0) {
-    const existingSnap = await db.collection('jobs').get();
-    const cleanupBatch = db.batch();
-    let cleanupCount = 0;
-    existingSnap.docs.forEach((doc) => {
-      if (doc.id.startsWith('ext-remotive-') || doc.id.startsWith('ext-arbeitnow-')) {
-        cleanupBatch.delete(doc.ref);
-        cleanupCount += 1;
-      }
-    });
-    if (cleanupCount > 0) await cleanupBatch.commit();
-  }
 
   let written = 0;
   if (combined.length > 0) {
@@ -255,26 +252,19 @@ async function syncExternalJobs() {
     }
   }
 
+  const nowIso = new Date().toISOString();
   const syncMeta = {
-    lastSyncedAt: new Date().toISOString(),
+    lastSyncedAt: nowIso,
+    lastJSearchSyncedAt: shouldRunJSearch ? nowIso : prevMeta.lastJSearchSyncedAt || null,
     lastSyncedCount: written,
     sources: {
       jsearch: jsearchJobs.length,
       indianapi: indianApiJobs.length,
     },
+    jsearchSkippedCooldown: !shouldRunJSearch,
     errors,
   };
 
   await db.collection('meta').doc('jobSync').set(syncMeta, { merge: true });
   return syncMeta;
 }
-
-async function getSyncMeta() {
-  const snap = await getDb().collection('meta').doc('jobSync').get();
-  return snap.exists ? snap.data() : null;
-}
-
-module.exports = {
-  syncExternalJobs,
-  getSyncMeta,
-};
