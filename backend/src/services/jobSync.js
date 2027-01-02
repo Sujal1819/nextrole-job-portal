@@ -268,3 +268,12 @@ async function syncExternalJobs({ forceJSearch = false } = {}) {
   await db.collection('meta').doc('jobSync').set(syncMeta, { merge: true });
   return syncMeta;
 }
+async function getSyncMeta() {
+  const snap = await getDb().collection('meta').doc('jobSync').get();
+  return snap.exists ? snap.data() : null;
+}
+
+module.exports = {
+  syncExternalJobs,
+  getSyncMeta,
+};
