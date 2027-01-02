@@ -141,13 +141,24 @@ export default function App() {
     }
   }, [savedIds]);
 
-   useEffect(() => {
-    if (window.location.hash && window.location.hash.startsWith('#')) {
-      const cleanPath = `/${window.location.hash.slice(1).replace(/^\/+/, '')}`;
-      window.history.replaceState(null, '', cleanPath);
-      navigate(cleanPath, { replace: true });
+ useEffect(() => {
+  setAuthTokenProvider(async () => {
+    const currentUser = auth?.currentUser || firebaseUserRef.current;
+    if (isFirebaseAuthConfigured && currentUser) {
+      return currentUser.getIdToken();
     }
-  }, [navigate]);
+    return null;
+  });
+}, []);
+
+  useEffect(() => {
+  if (window.location.hash && window.location.hash.startsWith('#')) {
+    const cleanPath = `/${window.location.hash.slice(1).replace(/^\/+/, '')}`;
+    window.history.replaceState(null, '', cleanPath);
+    navigate(cleanPath, { replace: true });
+  }
+}, [navigate]);
+
 
 
   const showToast = useCallback((message, type = 'success') => {
