@@ -1,0 +1,25 @@
+name: Sync Real-Time Live Jobs
+
+on:
+  schedule:
+    # Runs every hour (free on GitHub Actions, ~900 Firestore writes/day vs 20,000 Spark free limit)
+    - cron: '0 * * * *'
+  workflow_dispatch:
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger NextRole live job sync API
+        env:
+          API_SYNC_URL: ${{ secrets.API_SYNC_URL }}
+          SYNC_SECRET: ${{ secrets.SYNC_SECRET }}
+        run: |
+          if [ -z "$API_SYNC_URL" ] || [ -z "$SYNC_SECRET" ]; then
+            echo "Set API_SYNC_URL and SYNC_SECRET in GitHub repo Settings -> Secrets -> Actions."
+            exit 1
+          fi
+          curl -fsSL -X POST "$API_SYNC_URL" \
+            -H "Content-Type: application/json" \
+            -H "x-sync-secret: $SYNC_SECRET" \
+            -d '{"remotiveLimit":20,"arbeitnowLimit":15}'

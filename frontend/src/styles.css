@@ -2552,3 +2552,27 @@ code {
 @media (max-width: 520px) {
   .admin-stats { grid-template-columns: 1fr; }
 }
+
+/* Real Company Logo Wrapper + Truncation */
+.company-logo-wrap {
+  background: #ffffff;
+  border: 1px solid var(--border);
+  overflow: hidden;
+  padding: 4px;
+}
+
+.company-logo-wrap img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.company-name-truncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 210px;
+  display: inline-block;
+  vertical-align: middle;
+}

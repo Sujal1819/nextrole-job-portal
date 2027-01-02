@@ -94,3 +94,50 @@ export function fetchCompanyDashboard() {
 export function fetchCompanies() {
   return request('/api/companies');
 }
+
+// Admin APIs (verified email matching ADMIN_EMAILS)
+export function fetchAdminOverview() {
+  return request('/api/admin/overview');
+}
+
+export function adminApproveJob(jobId, status) {
+  return request(`/api/admin/jobs/${encodeURIComponent(jobId)}/approve`, {
+    method: 'PATCH',
+    body: JSON.stringify({ status }),
+  });
+}
+
+export function adminVerifyJob(jobId, verified) {
+  return request(`/api/admin/jobs/${encodeURIComponent(jobId)}/verify`, {
+    method: 'PATCH',
+    body: JSON.stringify({ verified }),
+  });
+}
+
+export function adminSyncLiveJobs() {
+  return request('/api/admin/sync', { method: 'POST' });
+}
+
+export function adminPurgeDemoJobs() {
+  return request('/api/admin/purge-demo', { method: 'POST' });
+}
+
+export function adminUpdateUserRole(uid, role) {
+  return request(`/api/admin/users/${encodeURIComponent(uid)}/role`, {
+    method: 'PATCH',
+    body: JSON.stringify({ role }),
+  });
+}
+
+export function adminVerifyCompany(uid, companyVerified) {
+  return request(`/api/admin/users/${encodeURIComponent(uid)}/verify`, {
+    method: 'PATCH',
+    body: JSON.stringify({ companyVerified }),
+  });
+}
+
+export function adminDeleteRecord(collection, id) {
+  return request(`/api/admin/${encodeURIComponent(collection)}/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}

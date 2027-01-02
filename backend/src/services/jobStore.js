@@ -49,6 +49,7 @@ function buildDefaultProfile(authUser) {
     companyWebsite: '',
     companyLocation: '',
     companyDescription: '',
+    companyVerified: false,
     createdAt: now,
     updatedAt: now,
   };
@@ -94,6 +95,8 @@ async function updateUserProfile(uid, payload, authUser) {
     companyWebsite: String(payload.companyWebsite ?? existing.companyWebsite).trim(),
     companyLocation: String(payload.companyLocation ?? existing.companyLocation).trim(),
     companyDescription: String(payload.companyDescription ?? existing.companyDescription).trim(),
+    // Preserve admin-only verification status (users cannot self-verify!)
+    companyVerified: Boolean(existing.companyVerified),
     updatedAt: new Date().toISOString(),
   };
 
@@ -114,8 +117,13 @@ async function listEnrolledCompanies() {
       location: user.companyLocation || user.location || '',
       website: user.companyWebsite || '',
       description: user.companyDescription || '',
+      verified: Boolean(user.companyVerified),
       enrolled: true,
     }));
+}
+
+function isPubliclyVisible(job) {
+  return job.approvalStatus !== 'pending' && job.approvalStatus !== 'rejected';
 }
 
 function filterAndSortJobs(jobs, query = {}) {
@@ -128,6 +136,7 @@ function filterAndSortJobs(jobs, query = {}) {
     salaryMin = '',
     company = '',
     sort = 'newest',
+    includeUnapproved = false,
   } = query;
 
   const q = normalizeKey(search);
@@ -136,6 +145,8 @@ function filterAndSortJobs(jobs, query = {}) {
   const minSalary = Number(salaryMin) || 0;
 
   const filtered = jobs.filter((job) => {
+    if (!includeUnapproved && !isPubliclyVisible(job)) return false;
+
     if (q) {
       const haystack = [
         job.title,
@@ -191,6 +202,7 @@ async function createJob(payload, ownerUser) {
   const id = `job-${crypto.randomUUID().slice(0, 8)}`;
   const company = payload.company.trim();
   const skills = normalizeSkills(payload.skills);
+  const isAdmin = Boolean(ownerUser?.isAdmin);
 
   const job = {
     id,
@@ -198,14 +210,22 @@ async function createJob(payload, ownerUser) {
     company,
     companyKey: normalizeKey(company),
     companyInitials: buildInitials(company),
+    companyLogoUrl: String(payload.companyLogoUrl || '').trim(),
     accentColor: ACCENT_PALETTE[Math.floor(Math.random() * ACCENT_PALETTE.length)],
-    verified: true,
+    // Only admin can grant verified badge
+    verified: isAdmin,
+    source: 'employer',
+    sourceLabel: 'Direct Employer',
+    externalApplyUrl: '',
+    // Non-admin submissions enter moderation queue so unvetted test posts stay off the public feed
+    approvalStatus: isAdmin ? 'approved' : 'pending',
     location: payload.location.trim(),
     workMode: payload.workMode || 'Hybrid',
     jobType: payload.jobType || 'Full-time',
     experienceLevel: payload.experienceLevel || '1-3 yrs',
     salaryMinLPA: Math.max(0, Number(payload.salaryMinLPA) || 0),
     salaryMaxLPA: Math.max(0, Number(payload.salaryMaxLPA) || 0),
+    salaryDisplay: '',
     applicants: 0,
     featured: false,
     activelyHiring: true,
@@ -234,7 +254,7 @@ async function createJob(payload, ownerUser) {
 async function deleteJob(id, actorUser) {
   const existing = await getJobById(id);
   if (!existing) return { ok: false, status: 404, error: 'Job not found.' };
-  if (!existing.ownerUid || existing.ownerUid !== actorUser.uid) {
+  if (!actorUser.isAdmin && (!existing.ownerUid || existing.ownerUid !== actorUser.uid)) {
     return {
       ok: false,
       status: 403,
@@ -271,6 +291,12 @@ async function createApplication(payload, authUser) {
   if (!job) {
     const error = new Error('Selected job listing was not found.');
     error.statusCode = 404;
+    throw error;
+  }
+
+  if (job.externalApplyUrl) {
+    const error = new Error('This is an external live listing. Please apply directly on the company site.');
+    error.statusCode = 400;
     throw error;
   }
 
@@ -338,7 +364,7 @@ async function updateApplicationStatus(applicationId, status, actorUser) {
   if (!snapshot.exists) return { ok: false, status: 404, error: 'Application not found.' };
 
   const application = { id: snapshot.id, ...snapshot.data() };
-  if (!application.ownerUid || application.ownerUid !== actorUser.uid) {
+  if (!actorUser.isAdmin && (!application.ownerUid || application.ownerUid !== actorUser.uid)) {
     return {
       ok: false,
       status: 403,
@@ -359,8 +385,9 @@ async function listCompanies() {
     companies.set(normalizeKey(enrolled.name), {
       name: enrolled.name,
       initials: buildInitials(enrolled.name),
+      logoUrl: '',
       accentColor: '#0A66C2',
-      verified: true,
+      verified: Boolean(enrolled.verified),
       enrolled: true,
       industry: enrolled.industry,
       companySize: enrolled.companySize,
@@ -377,26 +404,29 @@ async function listCompanies() {
       companies.set(key, {
         name: job.company,
         initials: job.companyInitials,
+        logoUrl: job.companyLogoUrl || '',
         accentColor: job.accentColor,
-        verified: job.verified,
+        verified: Boolean(job.verified),
         enrolled: false,
         industry: job.industry,
         companySize: job.companySize,
-        website: '',
+        website: job.externalApplyUrl || '',
         locations: new Set(),
         openRoles: 0,
-        activelyHiring: false,
+        activelyHiring: true,
       });
     }
     const company = companies.get(key);
     company.openRoles += 1;
+    if (!company.logoUrl && job.companyLogoUrl) company.logoUrl = job.companyLogoUrl;
+    if (job.verified) company.verified = true;
     if (job.location) company.locations.add(job.location);
-    if (job.activelyHiring) company.activelyHiring = true;
+    if (job.activelyHiring || company.openRoles > 0) company.activelyHiring = true;
   }
 
   return Array.from(companies.values())
     .map((company) => ({ ...company, locations: Array.from(company.locations) }))
-    .sort((a, b) => Number(b.enrolled) - Number(a.enrolled) || b.openRoles - a.openRoles);
+    .sort((a, b) => Number(b.enrolled) - Number(a.enrolled) || Number(b.verified) - Number(a.verified) || b.openRoles - a.openRoles);
 }
 
 module.exports = {

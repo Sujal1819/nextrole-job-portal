@@ -9,18 +9,24 @@ import {
   CheckCircle2,
   Zap,
   ArrowRight,
+  ExternalLink,
 } from 'lucide-react';
 import { formatRelativeTime, formatSalary } from '../utils/formatters';
+import CompanyLogo from './CompanyLogo';
 
 /**
  * Clean job summary card in the listings feed.
- * Clicking anywhere on the card navigates into the dedicated Job Details page.
+ * Uses real company logos when available and honest badges for external vs direct jobs.
  */
 export default function JobCard({ job, isSaved, isApplied, onOpen, onToggleSave }) {
   const handleSaveClick = (e) => {
     e.stopPropagation();
     onToggleSave(job.id);
   };
+
+  const isExternal = Boolean(job.externalApplyUrl);
+  const salaryText =
+    job.salaryDisplay || formatSalary(job.salaryMinLPA, job.salaryMaxLPA).replace('₹', '');
 
   return (
     <article
@@ -36,20 +42,19 @@ export default function JobCard({ job, isSaved, isApplied, onOpen, onToggleSave 
       }}
     >
       <div className="job-card-top">
-        <div
-          className="company-avatar"
-          style={{ backgroundColor: job.accentColor || '#0A66C2' }}
-          aria-hidden="true"
-        >
-          {job.companyInitials || job.company?.slice(0, 2).toUpperCase()}
-        </div>
+        <CompanyLogo
+          name={job.company}
+          initials={job.companyInitials}
+          logoUrl={job.companyLogoUrl}
+          accentColor={job.accentColor}
+        />
 
         <div className="job-card-heading">
           <h3 className="job-card-title">{job.title}</h3>
           <div className="job-card-company">
-            <span>{job.company}</span>
+            <span className="company-name-truncate">{job.company}</span>
             {job.verified && (
-              <BadgeCheck size={14} className="verified-icon" title="Verified employer" />
+              <BadgeCheck size={14} className="verified-icon" title="Verified by NextRole Admin" />
             )}
             <span className="dot-sep">•</span>
             <span className="job-mode-tag">{job.workMode}</span>
@@ -77,8 +82,8 @@ export default function JobCard({ job, isSaved, isApplied, onOpen, onToggleSave 
           {job.experienceLevel}
         </span>
         <span className="meta-item salary-meta">
-          <IndianRupee size={13} />
-          {formatSalary(job.salaryMinLPA, job.salaryMaxLPA).replace('₹', '')}
+          {!job.salaryDisplay && <IndianRupee size={13} />}
+          {salaryText}
         </span>
       </div>
 
@@ -100,13 +105,17 @@ export default function JobCard({ job, isSaved, isApplied, onOpen, onToggleSave 
               <CheckCircle2 size={12} />
               Applied
             </span>
+          ) : isExternal ? (
+            <span className="badge badge-enrolled">
+              <ExternalLink size={11} />
+              Live Feed
+            </span>
           ) : job.activelyHiring ? (
             <span className="badge badge-hiring">
               <Zap size={11} />
-              Actively hiring
+              Direct Apply
             </span>
           ) : null}
-          {job.featured && <span className="badge badge-featured">Featured</span>}
           <span className="badge badge-type">{job.jobType}</span>
         </div>
 

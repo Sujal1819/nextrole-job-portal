@@ -20,11 +20,13 @@ async function requireAuth(req, res, next) {
     req.user = {
       uid: decoded.uid,
       email: decoded.email || '',
+      emailVerified: Boolean(decoded.email_verified),
       phoneNumber: decoded.phone_number || '',
       name: decoded.name || '',
       picture: decoded.picture || '',
       provider: decoded.firebase?.sign_in_provider || 'firebase',
-      isAdmin: isAdminEmail(decoded.email),
+      // Admin privilege strictly requires a verified email matching ADMIN_EMAILS
+      isAdmin: Boolean(decoded.email_verified) && isAdminEmail(decoded.email),
     };
     return next();
   } catch {
@@ -34,7 +36,7 @@ async function requireAuth(req, res, next) {
 
 function requireAdmin(req, res, next) {
   if (!req.user?.isAdmin) {
-    return res.status(403).json({ error: 'Access denied. Admin privileges required.' });
+    return res.status(403).json({ error: 'Access denied. Verified admin privileges required.' });
   }
   return next();
 }

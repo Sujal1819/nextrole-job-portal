@@ -1,5 +1,6 @@
 import React from 'react';
 import { BadgeCheck, MapPin, Users, ArrowRight, Zap } from 'lucide-react';
+import CompanyLogo from './CompanyLogo';
 
 /**
  * Top Hiring & Enrolled Companies Directory View
@@ -9,8 +10,11 @@ export default function CompaniesView({ companies, onSelectCompany }) {
     <section className="container page-section">
       <div className="section-header">
         <div>
-          <h2>Top &amp; Enrolled Companies</h2>
-          <p>Enrolled employers receive candidate profiles directly in their Recruiting Hub.</p>
+          <h2>Active &amp; Enrolled Companies</h2>
+          <p>
+            Companies marked <strong>Enrolled</strong> receive applications inside NextRole; live
+            feed employers open their official application site.
+          </p>
         </div>
       </div>
 
@@ -23,12 +27,13 @@ export default function CompaniesView({ companies, onSelectCompany }) {
             onClick={() => onSelectCompany(company.name)}
           >
             <div className="company-card-head">
-              <div
-                className="company-avatar lg"
-                style={{ backgroundColor: company.accentColor || '#0A66C2' }}
-              >
-                {company.initials}
-              </div>
+              <CompanyLogo
+                name={company.name}
+                initials={company.initials}
+                logoUrl={company.logoUrl}
+                accentColor={company.accentColor}
+                size="lg"
+              />
               <div className="company-head-badges">
                 {company.enrolled && <span className="badge badge-enrolled">Enrolled</span>}
                 {company.activelyHiring && (
@@ -41,20 +46,24 @@ export default function CompaniesView({ companies, onSelectCompany }) {
             </div>
 
             <div className="company-card-name">
-              <span>{company.name}</span>
-              {company.verified && <BadgeCheck size={15} className="verified-icon" />}
+              <span className="company-name-truncate">{company.name}</span>
+              {company.verified && (
+                <BadgeCheck size={15} className="verified-icon" title="Verified company" />
+              )}
             </div>
 
             <p className="company-card-industry">{company.industry || 'Technology'}</p>
 
             <div className="company-card-meta">
-              <span>
-                <Users size={13} />
-                {company.companySize || 'Growing team'}
-              </span>
+              {company.companySize && (
+                <span>
+                  <Users size={13} />
+                  {company.companySize}
+                </span>
+              )}
               <span>
                 <MapPin size={13} />
-                {company.locations?.[0] || 'Multiple cities'}
+                {company.locations?.[0] || 'Multiple locations'}
               </span>
             </div>
 

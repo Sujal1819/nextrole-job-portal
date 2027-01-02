@@ -13,12 +13,14 @@ import {
   Sparkles,
   Trash2,
   IndianRupee,
+  ExternalLink,
 } from 'lucide-react';
 import { formatRelativeTime, formatSalary } from '../utils/formatters';
+import CompanyLogo from './CompanyLogo';
 
 /**
  * Dedicated full-page Job Details view.
- * Shown ONLY after a user clicks a job card from the listings feed.
+ * Clearly distinguishes enrolled-employer Direct Apply vs. live external company site apply.
  */
 export default function JobDetailPage({
   job,
@@ -32,6 +34,9 @@ export default function JobDetailPage({
 }) {
   if (!job) return null;
 
+  const isExternal = Boolean(job.externalApplyUrl);
+  const salaryLabel = job.salaryDisplay || formatSalary(job.salaryMinLPA, job.salaryMaxLPA);
+
   return (
     <section className="container page-section job-detail-page">
       <button type="button" className="back-link-btn" onClick={onBack}>
@@ -40,22 +45,26 @@ export default function JobDetailPage({
       </button>
 
       <div className="detail-page-grid">
-        {/* Main Job Content */}
         <article className="detail-page-main">
           <div className="detail-header">
             <div className="detail-brand-row">
-              <div
-                className="company-avatar lg"
-                style={{ backgroundColor: job.accentColor || '#0A66C2' }}
-              >
-                {job.companyInitials || job.company?.slice(0, 2).toUpperCase()}
-              </div>
+              <CompanyLogo
+                name={job.company}
+                initials={job.companyInitials}
+                logoUrl={job.companyLogoUrl}
+                accentColor={job.accentColor}
+                size="lg"
+              />
               <div>
                 <h1 className="detail-page-title">{job.title}</h1>
                 <div className="detail-company-line">
                   <span className="detail-company-name">{job.company}</span>
                   {job.verified && (
-                    <BadgeCheck size={16} className="verified-icon" title="Verified employer" />
+                    <BadgeCheck
+                      size={16}
+                      className="verified-icon"
+                      title="Verified by NextRole Admin"
+                    />
                   )}
                   <span className="dot-sep">•</span>
                   <span>{job.industry || 'Technology'}</span>
@@ -75,7 +84,7 @@ export default function JobDetailPage({
                 <IndianRupee size={15} />
                 <div>
                   <span className="meta-label">Salary</span>
-                  <strong>{formatSalary(job.salaryMinLPA, job.salaryMaxLPA)}</strong>
+                  <strong>{salaryLabel}</strong>
                 </div>
               </div>
               <div className="detail-meta-box">
@@ -100,17 +109,28 @@ export default function JobDetailPage({
               <span>
                 <Clock size={13} /> Posted {formatRelativeTime(job.postedAt)}
               </span>
-              <span>
-                <Users size={13} /> {job.applicants || 0} applicants
-              </span>
-              {job.companySize && <span>{job.companySize}</span>}
+              {!isExternal && (
+                <span>
+                  <Users size={13} /> {job.applicants || 0} applicants
+                </span>
+              )}
+              {job.companySize && (
+                <span>
+                  <Building2 size={13} /> {job.companySize}
+                </span>
+              )}
+              {isExternal && (
+                <span>
+                  <ExternalLink size={13} /> {job.sourceLabel || 'Live External Feed'}
+                </span>
+              )}
             </div>
           </div>
 
           <div className="detail-body">
             <div className="detail-section">
               <h3>About the role</h3>
-              <p>{job.summary}</p>
+              <p style={{ whiteSpace: 'pre-line' }}>{job.summary}</p>
             </div>
 
             {Array.isArray(job.skills) && job.skills.length > 0 && (
@@ -165,16 +185,38 @@ export default function JobDetailPage({
           </div>
         </article>
 
-        {/* Right Sticky Action Card */}
         <aside className="detail-page-sidebar">
           <div className="apply-sidebar-card">
-            <h3>Interested in this role?</h3>
+            <h3>{isExternal ? 'Apply on Official Site' : 'Interested in this role?'}</h3>
             <p>
-              Apply directly with your NextRole profile. Your contact details, skills, and resume
-              link are delivered straight to <strong>{job.company}</strong>.
+              {isExternal ? (
+                <>
+                  This is a real-time listing from{' '}
+                  <strong>{job.sourceLabel || job.source || 'an external job board'}</strong>.
+                  Click below to apply directly on <strong>{job.company}</strong>&apos;s official
+                  application page.
+                </>
+              ) : (
+                <>
+                  Apply directly with your NextRole profile. Your contact details, skills, and
+                  resume link are delivered straight to <strong>{job.company}</strong>&apos;s
+                  Recruiting Hub.
+                </>
+              )}
             </p>
 
-            {isApplied ? (
+            {isExternal ? (
+              <a
+                href={job.externalApplyUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn btn-primary btn-block"
+                style={{ textDecoration: 'none' }}
+              >
+                <ExternalLink size={15} />
+                <span>Apply on Company Site</span>
+              </a>
+            ) : isApplied ? (
               <button type="button" className="btn btn-applied btn-block" disabled>
                 <CheckCircle2 size={16} />
                 <span>Application Submitted</span>
