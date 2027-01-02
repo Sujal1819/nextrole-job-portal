@@ -141,14 +141,14 @@ export default function App() {
     }
   }, [savedIds]);
 
-  useEffect(() => {
-    setAuthTokenProvider(async () => {
-      if (isFirebaseAuthConfigured && firebaseUserRef.current) {
-        return firebaseUserRef.current.getIdToken();
-      }
-      return null;
-    });
-  }, []);
+   useEffect(() => {
+    if (window.location.hash && window.location.hash.startsWith('#')) {
+      const cleanPath = `/${window.location.hash.slice(1).replace(/^\/+/, '')}`;
+      window.history.replaceState(null, '', cleanPath);
+      navigate(cleanPath, { replace: true });
+    }
+  }, [navigate]);
+
 
   const showToast = useCallback((message, type = 'success') => {
     setToast({ message, type });
