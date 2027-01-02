@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { Routes, Route, useNavigate, useLocation, useParams } from 'react-router-dom';
 import {
   SearchX,
   RotateCcw,
@@ -39,6 +40,7 @@ import {
 const DEFAULT_FILTERS = {
   search: '',
   location: '',
+  industry: 'All',
   workMode: 'All',
   jobType: 'All',
   experience: 'All',
@@ -49,30 +51,62 @@ const DEFAULT_FILTERS = {
 
 const SAVED_STORAGE_KEY = 'nextrole_saved_job_ids';
 
-export default function App() {
-  const [activeTab, setActiveTab] = useState('jobs');
-  const [previousTab, setPreviousTab] = useState('jobs');
+function JobDetailRouteWrapper({
+  jobs,
+  savedIds,
+  appliedJobIds,
+  canDeleteJob,
+  onBack,
+  onToggleSave,
+  onApplyClick,
+  onDeleteJob,
+}) {
+  const { id } = useParams();
+  const decodedId = decodeURIComponent(id || '');
+  const job = jobs.find((j) => j.id === decodedId);
 
-    const [isAdminRoute, setIsAdminRoute] = useState(
-    () => window.location.hash === '#admin'
+  if (!job) {
+    return (
+      <section className="container page-section">
+        <div className="empty-state-card">
+          <AlertCircle size={34} />
+          <h3>Job listing not found</h3>
+          <p>This role may have expired or been removed.</p>
+          <button type="button" className="btn btn-primary" onClick={onBack}>
+            Back to All Jobs
+          </button>
+        </div>
+      </section>
+    );
+  }
+
+  return (
+    <JobDetailPage
+      job={job}
+      isSaved={savedIds.includes(job.id)}
+      isApplied={appliedJobIds.has(job.id)}
+      canDelete={canDeleteJob(job)}
+      onBack={onBack}
+      onToggleSave={onToggleSave}
+      onApplyClick={onApplyClick}
+      onDeleteJob={onDeleteJob}
+    />
   );
+}
 
-  useEffect(() => {
-    const onHashChange = () => setIsAdminRoute(window.location.hash === '#admin');
-    window.addEventListener('hashchange', onHashChange);
-    return () => window.removeEventListener('hashchange', onHashChange);
-  }, []);
+export default function App() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [previousPath, setPreviousPath] = useState('/');
 
   const [apiOnline, setApiOnline] = useState(true);
   const [apiError, setApiError] = useState('');
 
-  // Firebase Auth & user profile
   const [authUser, setAuthUser] = useState(null);
   const [profile, setProfile] = useState(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const firebaseUserRef = useRef(null);
 
-  // Data from the Express API
   const [jobs, setJobs] = useState([]);
   const [totalJobsCount, setTotalJobsCount] = useState(0);
   const [applications, setApplications] = useState([]);
@@ -85,7 +119,6 @@ export default function App() {
   const [searchDraft, setSearchDraft] = useState('');
   const [locationDraft, setLocationDraft] = useState('');
 
-  const [activeDetailJob, setActiveDetailJob] = useState(null);
   const [applyModalJob, setApplyModalJob] = useState(null);
   const [postJobOpen, setPostJobOpen] = useState(false);
   const [pendingAction, setPendingAction] = useState(null);
@@ -137,8 +170,19 @@ export default function App() {
         fetchProfile(),
         fetchApplications(),
       ]);
-      setProfile(profileRes.profile || null);
+      const loadedProfile = profileRes.profile || null;
+      setProfile(loadedProfile);
       setApplications(appsRes.applications || []);
+
+      if (Array.isArray(loadedProfile?.savedJobIds)) {
+        setSavedIds((prev) => {
+          const merged = Array.from(new Set([...prev, ...loadedProfile.savedJobIds]));
+          if (merged.length !== loadedProfile.savedJobIds.length) {
+            saveProfile({ savedJobIds: merged }).catch(() => {});
+          }
+          return merged;
+        });
+      }
     } catch (err) {
       console.error('Failed to load user data:', err.message);
     }
@@ -212,16 +256,12 @@ export default function App() {
         !activeFilters.search &&
         !activeFilters.location &&
         !activeFilters.company &&
+        activeFilters.industry === 'All' &&
         activeFilters.workMode === 'All' &&
         activeFilters.jobType === 'All' &&
         activeFilters.experience === 'All' &&
         !activeFilters.salaryMin;
       if (isUnfiltered) setTotalJobsCount(list.length);
-
-      setActiveDetailJob((prev) => {
-        if (!prev) return null;
-        return list.find((j) => j.id === prev.id) || prev;
-      });
     } catch (err) {
       setApiError(err.message || 'Could not reach the backend API.');
       setApiOnline(false);
@@ -235,10 +275,10 @@ export default function App() {
   }, [filters, loadJobs]);
 
   useEffect(() => {
-    if (activeTab === 'company-hub' && authUser) {
+    if (location.pathname === '/company-hub' && authUser) {
       loadCompanyHub();
     }
-  }, [activeTab, authUser, loadCompanyHub]);
+  }, [location.pathname, authUser, loadCompanyHub]);
 
   useEffect(() => {
     if (authUser && pendingAction) {
@@ -256,17 +296,23 @@ export default function App() {
     [applications]
   );
 
+  const isSavedRoute = location.pathname === '/saved';
+
   const displayedJobs = useMemo(() => {
-    if (activeTab === 'saved') {
-      return jobs.filter((job) => savedIds.includes(job.id));
+    const base = isSavedRoute ? jobs.filter((job) => savedIds.includes(job.id)) : [...jobs];
+    if (filters.sort === 'salary_desc') {
+      base.sort((a, b) => (Number(b.salaryMaxLPA) || 0) - (Number(a.salaryMaxLPA) || 0));
+    } else if (filters.sort === 'applicants_asc') {
+      base.sort((a, b) => (Number(a.applicants) || 0) - (Number(b.applicants) || 0));
     }
-    return jobs;
-  }, [activeTab, jobs, savedIds]);
+    return base;
+  }, [isSavedRoute, jobs, savedIds, filters.sort]);
 
   const activeFilterCount = useMemo(() => {
     let count = 0;
     if (filters.search) count += 1;
     if (filters.location) count += 1;
+    if (filters.industry !== 'All') count += 1;
     if (filters.workMode !== 'All') count += 1;
     if (filters.jobType !== 'All') count += 1;
     if (filters.experience !== 'All') count += 1;
@@ -284,8 +330,8 @@ export default function App() {
     setProfile(null);
     setApplications([]);
     setCompanyDashboard(null);
-    if (activeTab === 'profile' || activeTab === 'company-hub') {
-      setActiveTab('jobs');
+    if (location.pathname === '/profile' || location.pathname === '/company-hub') {
+      navigate('/');
     }
     showToast('Signed out successfully.');
   };
@@ -300,20 +346,17 @@ export default function App() {
   };
 
   const handleOpenJobDetails = (job) => {
-    setPreviousTab(activeTab === 'job-detail' ? 'jobs' : activeTab);
-    setActiveDetailJob(job);
-    setActiveTab('job-detail');
+    setPreviousPath(location.pathname.startsWith('/jobs/') ? '/' : location.pathname);
+    navigate(`/jobs/${encodeURIComponent(job.id)}`);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleBackFromDetails = () => {
-    setActiveDetailJob(null);
-    setActiveTab(previousTab || 'jobs');
+    navigate(previousPath || '/');
   };
 
   const handleHeroSearch = () => {
-    setActiveTab('jobs');
-    setActiveDetailJob(null);
+    navigate('/');
     setFilters((prev) => ({
       ...prev,
       search: searchDraft.trim(),
@@ -322,14 +365,18 @@ export default function App() {
   };
 
   const handleQuickTag = (tag) => {
-    setActiveTab('jobs');
-    setActiveDetailJob(null);
+    navigate('/');
     if (tag === 'Remote') {
       setFilters((prev) => ({ ...prev, workMode: 'Remote' }));
       return;
     }
     if (tag === 'Fresher') {
       setFilters((prev) => ({ ...prev, experience: 'Fresher' }));
+      return;
+    }
+    if (['Sangli', 'Kolhapur', 'Pune', 'Bengaluru'].includes(tag)) {
+      setLocationDraft(tag);
+      setFilters((prev) => ({ ...prev, location: tag }));
       return;
     }
     setSearchDraft(tag);
@@ -345,12 +392,20 @@ export default function App() {
   const handleToggleSave = (jobId) => {
     setSavedIds((prev) => {
       const exists = prev.includes(jobId);
+      const next = exists ? prev.filter((id) => id !== jobId) : [...prev, jobId];
       showToast(exists ? 'Removed from saved jobs.' : 'Job saved to your bookmarks.');
-      return exists ? prev.filter((id) => id !== jobId) : [...prev, jobId];
+      if (firebaseUserRef.current) {
+        saveProfile({ savedJobIds: next }).catch(() => {});
+      }
+      return next;
     });
   };
 
   const handleApplyClick = (job) => {
+    if (job?.externalApplyUrl) {
+      window.open(job.externalApplyUrl, '_blank', 'noopener,noreferrer');
+      return;
+    }
     if (requireSignedIn({ type: 'apply', job })) {
       setApplyModalJob(job);
     }
@@ -375,10 +430,9 @@ export default function App() {
     setFilters(DEFAULT_FILTERS);
     setSearchDraft('');
     setLocationDraft('');
-    setActiveDetailJob(res.job);
-    setPreviousTab('jobs');
-    setActiveTab('job-detail');
-    showToast(`Published "${res.job.title}"!`);
+    setPreviousPath('/');
+    navigate(`/jobs/${encodeURIComponent(res.job.id)}`);
+    showToast(res.message || `Published "${res.job.title}"!`);
     await Promise.all([loadPublicMeta(), loadCompanyHub()]);
   };
 
@@ -387,9 +441,8 @@ export default function App() {
     if (!confirmed) return;
     try {
       await deleteJob(job.id);
-      if (activeDetailJob?.id === job.id) {
-        setActiveDetailJob(null);
-        setActiveTab('jobs');
+      if (location.pathname === `/jobs/${encodeURIComponent(job.id)}`) {
+        navigate('/');
       }
       showToast(`Deleted "${job.title}".`);
       await Promise.all([loadJobs(filters), loadPublicMeta(), loadCompanyHub()]);
@@ -416,8 +469,7 @@ export default function App() {
   };
 
   const handleSelectCompany = (companyName) => {
-    setActiveTab('jobs');
-    setActiveDetailJob(null);
+    navigate('/');
     setFilters({ ...DEFAULT_FILTERS, company: companyName });
     setSearchDraft('');
     setLocationDraft('');
@@ -425,27 +477,149 @@ export default function App() {
 
   const canDeleteJob = (job) => Boolean(authUser && job.ownerUid && job.ownerUid === authUser.uid);
 
-    if (isAdminRoute) {
+  if (location.pathname === '/admin') {
     return (
       <AdminPanel
         authUser={authUser}
         showToast={showToast}
-        onExitAdmin={() => {
-          window.location.hash = '';
-          setIsAdminRoute(false);
-        }}
+        onExitAdmin={() => navigate('/')}
       />
     );
   }
 
+  const renderJobsFeed = (savedOnly = false) => (
+    <>
+      {!savedOnly && (
+        <HeroSearch
+          searchInput={searchDraft}
+          locationInput={locationDraft}
+          filters={filters}
+          onSearchChange={setSearchDraft}
+          onLocationChange={setLocationDraft}
+          onFilterChange={(nextFilters) => setFilters(nextFilters)}
+          onResetAll={handleResetFilters}
+          activeFilterCount={activeFilterCount}
+          onSubmit={handleHeroSearch}
+          onQuickTag={handleQuickTag}
+          totalJobs={totalJobsCount || jobs.length}
+        />
+      )}
+
+      <div className="container portal-layout-full">
+        <section className="jobs-column" aria-label="Job listings">
+          <div className="feed-toolbar">
+            <div className="feed-count">
+              {savedOnly ? (
+                <span className="saved-heading">
+                  <Bookmark size={16} />
+                  Saved Jobs ({displayedJobs.length})
+                </span>
+              ) : (
+                <>
+                  <strong>{displayedJobs.length}</strong>{' '}
+                  {displayedJobs.length === 1 ? 'job' : 'jobs'} found
+                  {activeFilterCount > 0 && (
+                    <button
+                      type="button"
+                      className="inline-reset-btn"
+                      onClick={handleResetFilters}
+                    >
+                      Clear all
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
+
+            {displayedJobs.length > 0 && (
+              <div className="feed-toolbar-right">
+                <select
+                  className="sort-select"
+                  value={filters.sort}
+                  aria-label="Sort jobs"
+                  onChange={(e) =>
+                    setFilters((prev) => ({ ...prev, sort: e.target.value }))
+                  }
+                >
+                  <option value="newest">Most recent</option>
+                  <option value="salary_desc">Highest salary</option>
+                  <option value="applicants_asc">Fewest applicants</option>
+                </select>
+              </div>
+            )}
+          </div>
+
+          {loading ? (
+            <div className="loading-state">
+              <Loader2 size={26} className="spin" />
+              <p>Loading job openings...</p>
+            </div>
+          ) : apiError ? (
+            <div className="empty-state-card">
+              <AlertCircle size={36} strokeWidth={1.6} />
+              <h3>Unable to load jobs</h3>
+              <p>{apiError}</p>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => loadJobs(filters)}
+              >
+                Try Again
+              </button>
+            </div>
+          ) : displayedJobs.length === 0 ? (
+            <div className="empty-state-card">
+              {savedOnly ? (
+                <>
+                  <Bookmark size={36} strokeWidth={1.5} />
+                  <h3>No saved jobs yet</h3>
+                  <p>Tap the bookmark icon on any listing to save it for later.</p>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => navigate('/')}
+                  >
+                    Explore Jobs
+                  </button>
+                </>
+              ) : (
+                <>
+                  <SearchX size={36} strokeWidth={1.5} />
+                  <h3>No matching jobs</h3>
+                  <p>Try adjusting your search keywords or filters in the search bar.</p>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={handleResetFilters}
+                  >
+                    <RotateCcw size={14} />
+                    Reset Filters
+                  </button>
+                </>
+              )}
+            </div>
+          ) : (
+            <div className="jobs-grid-clean">
+              {displayedJobs.map((job) => (
+                <JobCard
+                  key={job.id}
+                  job={job}
+                  isSaved={savedIds.includes(job.id)}
+                  isApplied={appliedJobIds.has(job.id)}
+                  onOpen={handleOpenJobDetails}
+                  onToggleSave={handleToggleSave}
+                />
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
+    </>
+  );
+
   return (
     <div className="app-shell">
       <Navbar
-        activeTab={activeTab === 'job-detail' ? previousTab : activeTab}
-        onTabChange={(tab) => {
-          setActiveDetailJob(null);
-          setActiveTab(tab);
-        }}
         savedCount={savedIds.length}
         appliedCount={applications.length}
         apiOnline={apiOnline}
@@ -469,182 +643,80 @@ export default function App() {
       )}
 
       <main className="main-content">
-        {activeTab === 'jobs' && (
-          <HeroSearch
-            searchInput={searchDraft}
-            locationInput={locationDraft}
-            filters={filters}
-            onSearchChange={setSearchDraft}
-            onLocationChange={setLocationDraft}
-            onFilterChange={(nextFilters) => setFilters(nextFilters)}
-            onResetAll={handleResetFilters}
-            activeFilterCount={activeFilterCount}
-            onSubmit={handleHeroSearch}
-            onQuickTag={handleQuickTag}
-            totalJobs={totalJobsCount || jobs.length}
+        <Routes>
+          <Route path="/" element={renderJobsFeed(false)} />
+          <Route path="/saved" element={renderJobsFeed(true)} />
+          <Route
+            path="/jobs/:id"
+            element={
+              <JobDetailRouteWrapper
+                jobs={jobs}
+                savedIds={savedIds}
+                appliedJobIds={appliedJobIds}
+                canDeleteJob={canDeleteJob}
+                onBack={handleBackFromDetails}
+                onToggleSave={handleToggleSave}
+                onApplyClick={handleApplyClick}
+                onDeleteJob={handleDeleteJob}
+              />
+            }
           />
-        )}
-
-        {activeTab === 'job-detail' && activeDetailJob && (
-          <JobDetailPage
-            job={activeDetailJob}
-            isSaved={savedIds.includes(activeDetailJob.id)}
-            isApplied={appliedJobIds.has(activeDetailJob.id)}
-            canDelete={canDeleteJob(activeDetailJob)}
-            onBack={handleBackFromDetails}
-            onToggleSave={handleToggleSave}
-            onApplyClick={handleApplyClick}
-            onDeleteJob={handleDeleteJob}
+          <Route
+            path="/companies"
+            element={
+              <CompaniesView
+                companies={companies}
+                onSelectCompany={handleSelectCompany}
+              />
+            }
           />
-        )}
-
-        {activeTab === 'companies' && (
-          <CompaniesView
-            companies={companies}
-            onSelectCompany={handleSelectCompany}
+          <Route
+            path="/applied"
+            element={
+              <AppliedView
+                applications={applications}
+                authUser={authUser}
+                onSignInClick={() => setAuthModalOpen(true)}
+                onBrowseJobs={() => navigate('/')}
+              />
+            }
           />
-        )}
-
-        {activeTab === 'applied' && (
-          <AppliedView
-            applications={applications}
-            authUser={authUser}
-            onSignInClick={() => setAuthModalOpen(true)}
-            onBrowseJobs={() => setActiveTab('jobs')}
-          />
-        )}
-
-        {activeTab === 'profile' && authUser && (
-          <ProfileView
-            profile={profile}
-            authUser={authUser}
-            onSaveProfile={handleSaveProfile}
-            onOpenCompanyHub={() => setActiveTab('company-hub')}
-            onSignOut={handleSignOut}
-          />
-        )}
-
-        {activeTab === 'company-hub' && authUser && (
-          <CompanyDashboardView
-            dashboard={companyDashboard}
-            loading={dashboardLoading}
-            onStatusChange={handleStatusChange}
-            onOpenPostJob={handleOpenPostJob}
-            onOpenProfile={() => setActiveTab('profile')}
-            onViewJob={handleOpenJobDetails}
-            onDeleteJob={handleDeleteJob}
-          />
-        )}
-
-        {(activeTab === 'jobs' || activeTab === 'saved') && (
-          <div className="container portal-layout-full">
-            <section className="jobs-column" aria-label="Job listings">
-              <div className="feed-toolbar">
-                <div className="feed-count">
-                  {activeTab === 'saved' ? (
-                    <span className="saved-heading">
-                      <Bookmark size={16} />
-                      Saved Jobs ({displayedJobs.length})
-                    </span>
-                  ) : (
-                    <>
-                      <strong>{displayedJobs.length}</strong>{' '}
-                      {displayedJobs.length === 1 ? 'job' : 'jobs'} found
-                      {activeFilterCount > 0 && (
-                        <button
-                          type="button"
-                          className="inline-reset-btn"
-                          onClick={handleResetFilters}
-                        >
-                          Clear all
-                        </button>
-                      )}
-                    </>
-                  )}
-                </div>
-
-                <div className="feed-toolbar-right">
-                  <select
-                    className="sort-select"
-                    value={filters.sort}
-                    aria-label="Sort jobs"
-                    onChange={(e) =>
-                      setFilters((prev) => ({ ...prev, sort: e.target.value }))
-                    }
-                  >
-                    <option value="newest">Most recent</option>
-                    <option value="salary_desc">Highest salary</option>
-                    <option value="applicants_asc">Fewest applicants</option>
-                  </select>
-                </div>
-              </div>
-
-              {loading ? (
-                <div className="loading-state">
-                  <Loader2 size={26} className="spin" />
-                  <p>Loading job openings...</p>
-                </div>
-              ) : apiError ? (
-                <div className="empty-state-card">
-                  <AlertCircle size={36} strokeWidth={1.6} />
-                  <h3>Unable to load jobs</h3>
-                  <p>{apiError}</p>
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    onClick={() => loadJobs(filters)}
-                  >
-                    Try Again
-                  </button>
-                </div>
-              ) : displayedJobs.length === 0 ? (
-                <div className="empty-state-card">
-                  {activeTab === 'saved' ? (
-                    <>
-                      <Bookmark size={36} strokeWidth={1.5} />
-                      <h3>No saved jobs yet</h3>
-                      <p>Tap the bookmark icon on any listing to save it for later.</p>
-                      <button
-                        type="button"
-                        className="btn btn-primary"
-                        onClick={() => setActiveTab('jobs')}
-                      >
-                        Explore Jobs
-                      </button>
-                    </>
-                  ) : (
-                    <>
-                      <SearchX size={36} strokeWidth={1.5} />
-                      <h3>No matching jobs</h3>
-                      <p>Try adjusting your search keywords or filters in the search bar.</p>
-                      <button
-                        type="button"
-                        className="btn btn-secondary"
-                        onClick={handleResetFilters}
-                      >
-                        <RotateCcw size={14} />
-                        Reset Filters
-                      </button>
-                    </>
-                  )}
-                </div>
+          <Route
+            path="/profile"
+            element={
+              authUser ? (
+                <ProfileView
+                  profile={profile}
+                  authUser={authUser}
+                  onSaveProfile={handleSaveProfile}
+                  onOpenCompanyHub={() => navigate('/company-hub')}
+                  onSignOut={handleSignOut}
+                />
               ) : (
-                <div className="jobs-grid-clean">
-                  {displayedJobs.map((job) => (
-                    <JobCard
-                      key={job.id}
-                      job={job}
-                      isSaved={savedIds.includes(job.id)}
-                      isApplied={appliedJobIds.has(job.id)}
-                      onOpen={handleOpenJobDetails}
-                      onToggleSave={handleToggleSave}
-                    />
-                  ))}
-                </div>
-              )}
-            </section>
-          </div>
-        )}
+                renderJobsFeed(false)
+              )
+            }
+          />
+          <Route
+            path="/company-hub"
+            element={
+              authUser ? (
+                <CompanyDashboardView
+                  dashboard={companyDashboard}
+                  loading={dashboardLoading}
+                  onStatusChange={handleStatusChange}
+                  onOpenPostJob={handleOpenPostJob}
+                  onOpenProfile={() => navigate('/profile')}
+                  onViewJob={handleOpenJobDetails}
+                  onDeleteJob={handleDeleteJob}
+                />
+              ) : (
+                renderJobsFeed(false)
+              )
+            }
+          />
+          <Route path="*" element={renderJobsFeed(false)} />
+        </Routes>
       </main>
 
       <footer className="site-footer">
@@ -682,6 +754,7 @@ export default function App() {
           profile={profile}
           onClose={() => setPostJobOpen(false)}
           onCreate={handleCreateJob}
+          onOpenProfile={() => navigate('/profile')}
         />
       )}
 

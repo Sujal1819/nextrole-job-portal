@@ -39,6 +39,7 @@ function buildDefaultProfile(authUser) {
     location: '',
     experienceLevel: 'Fresher',
     skills: [],
+    savedJobIds: [],
     bio: '',
     resumeUrl: '',
     linkedinUrl: '',
@@ -70,12 +71,17 @@ async function getUserProfile(uid, authUser = null) {
 
 async function updateUserProfile(uid, payload, authUser) {
   const existing = (await getUserProfile(uid, authUser)) || buildDefaultProfile(authUser);
-  const role = payload.role === 'company' ? 'company' : 'candidate';
+  const nextRole =
+    payload.role !== undefined
+      ? payload.role === 'company'
+        ? 'company'
+        : 'candidate'
+      : existing.role || 'candidate';
 
   const updated = {
     ...existing,
     uid,
-    role,
+    role: nextRole,
     fullName: String(payload.fullName ?? existing.fullName).trim(),
     email: String(payload.email ?? existing.email).trim(),
     phone: String(payload.phone ?? existing.phone).trim(),
@@ -85,6 +91,9 @@ async function updateUserProfile(uid, payload, authUser) {
     experienceLevel:
       String(payload.experienceLevel ?? existing.experienceLevel).trim() || 'Fresher',
     skills: payload.skills !== undefined ? normalizeSkills(payload.skills) : existing.skills || [],
+    savedJobIds: Array.isArray(payload.savedJobIds)
+      ? payload.savedJobIds.map(String)
+      : existing.savedJobIds || [],
     bio: String(payload.bio ?? existing.bio).trim(),
     resumeUrl: String(payload.resumeUrl ?? existing.resumeUrl).trim(),
     linkedinUrl: String(payload.linkedinUrl ?? existing.linkedinUrl).trim(),
@@ -95,7 +104,6 @@ async function updateUserProfile(uid, payload, authUser) {
     companyWebsite: String(payload.companyWebsite ?? existing.companyWebsite).trim(),
     companyLocation: String(payload.companyLocation ?? existing.companyLocation).trim(),
     companyDescription: String(payload.companyDescription ?? existing.companyDescription).trim(),
-    // Preserve admin-only verification status (users cannot self-verify!)
     companyVerified: Boolean(existing.companyVerified),
     updatedAt: new Date().toISOString(),
   };
@@ -133,6 +141,7 @@ function filterAndSortJobs(jobs, query = {}) {
     workMode = '',
     jobType = '',
     experience = '',
+    industry = '',
     salaryMin = '',
     company = '',
     sort = 'newest',
@@ -142,6 +151,7 @@ function filterAndSortJobs(jobs, query = {}) {
   const q = normalizeKey(search);
   const loc = normalizeKey(location);
   const comp = normalizeKey(company);
+  const ind = normalizeKey(industry);
   const minSalary = Number(salaryMin) || 0;
 
   const filtered = jobs.filter((job) => {
@@ -167,6 +177,7 @@ function filterAndSortJobs(jobs, query = {}) {
     }
 
     if (comp && normalizeKey(job.company) !== comp) return false;
+    if (ind && ind !== 'all' && !normalizeKey(job.industry).includes(ind)) return false;
     if (workMode && workMode !== 'All' && job.workMode !== workMode) return false;
     if (jobType && jobType !== 'All' && job.jobType !== jobType) return false;
     if (experience && experience !== 'All' && job.experienceLevel !== experience) return false;
@@ -184,7 +195,6 @@ function filterAndSortJobs(jobs, query = {}) {
 
   return filtered;
 }
-
 async function listJobs(query = {}) {
   const snapshot = await getDb().collection('jobs').get();
   return filterAndSortJobs(
@@ -212,12 +222,10 @@ async function createJob(payload, ownerUser) {
     companyInitials: buildInitials(company),
     companyLogoUrl: String(payload.companyLogoUrl || '').trim(),
     accentColor: ACCENT_PALETTE[Math.floor(Math.random() * ACCENT_PALETTE.length)],
-    // Only admin can grant verified badge
     verified: isAdmin,
     source: 'employer',
     sourceLabel: 'Direct Employer',
     externalApplyUrl: '',
-    // Non-admin submissions enter moderation queue so unvetted test posts stay off the public feed
     approvalStatus: isAdmin ? 'approved' : 'pending',
     location: payload.location.trim(),
     workMode: payload.workMode || 'Hybrid',
@@ -231,7 +239,7 @@ async function createJob(payload, ownerUser) {
     activelyHiring: true,
     industry: (payload.industry || 'Technology').trim(),
     companySize: (payload.companySize || 'Growing Team').trim(),
-    skills: skills.length ? skills : ['JavaScript'],
+    skills: skills.length ? skills : ['Communication'],
     summary: payload.summary.trim(),
     responsibilities: Array.isArray(payload.responsibilities)
       ? payload.responsibilities.map((item) => String(item).trim()).filter(Boolean)

@@ -9,17 +9,29 @@ import {
   Laptop,
   Clock,
   IndianRupee,
+  Layers,
 } from 'lucide-react';
 
-const TRENDING_TAGS = ['React.js', 'Node.js', 'Firebase', 'Remote', 'Fresher', 'UI Design'];
+const TRENDING_TAGS = [
+  'Sangli',
+  'Kolhapur',
+  'Pune',
+  'Bengaluru',
+  'Sales',
+  'Accountant',
+  'Remote',
+  'Fresher',
+];
 
-/**
- * Unified Search Bar with ALL Filters built directly inside:
- *   - Role / skills / company input
- *   - Location input
- *   - Experience, Work Mode, Job Type, and Minimum Salary dropdowns
- *   - Trending chips & active company filter badge
- */
+const CATEGORIES = [
+  'All',
+  'Technology',
+  'Sales & Marketing',
+  'Finance & Accounting',
+  'Operations & HR',
+  'Engineering & Manufacturing',
+];
+
 export default function HeroSearch({
   searchInput,
   locationInput,
@@ -50,18 +62,17 @@ export default function HeroSearch({
             Discover your next <span className="gradient-text">dream role</span>
           </h1>
           <p>
-            Search and filter openings across top and enrolled companies in one place.
+            Explore IT, Sales, Finance, Operations &amp; Engineering jobs across Sangli, Kolhapur, Satara, Pune, Mumbai &amp; Bengaluru.
           </p>
         </div>
 
         <form className="search-shell" onSubmit={handleFormSubmit} role="search">
-          {/* Primary Row: Keyword + Location + Search CTA */}
           <div className="search-bar">
             <div className="search-field">
               <Search size={18} className="search-icon" />
               <input
                 type="text"
-                placeholder="Job title, skills, or company..."
+                placeholder="Role, skill, department, or company..."
                 value={searchInput}
                 onChange={(e) => onSearchChange(e.target.value)}
                 aria-label="Search job title, skills, or company"
@@ -84,7 +95,7 @@ export default function HeroSearch({
               <MapPin size={18} className="search-icon" />
               <input
                 type="text"
-                placeholder="City or Remote"
+                placeholder="Sangli, Pune, Bengaluru, Remote..."
                 value={locationInput}
                 onChange={(e) => onLocationChange(e.target.value)}
                 aria-label="Location"
@@ -107,8 +118,22 @@ export default function HeroSearch({
             </button>
           </div>
 
-          {/* Inline Filters Row inside the Search Bar */}
           <div className="search-filters-row">
+            <label className="inline-filter-pill">
+              <Layers size={14} />
+              <select
+                value={filters.industry || 'All'}
+                onChange={(e) => handleSelect('industry', e.target.value)}
+                aria-label="Category filter"
+              >
+                {CATEGORIES.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat === 'All' ? 'All categories' : cat}
+                  </option>
+                ))}
+              </select>
+            </label>
+
             <label className="inline-filter-pill">
               <Laptop size={14} />
               <select
@@ -161,10 +186,10 @@ export default function HeroSearch({
                 aria-label="Minimum salary filter"
               >
                 <option value={0}>Any salary</option>
+                <option value={3}>₹3+ LPA</option>
                 <option value={6}>₹6+ LPA</option>
                 <option value={12}>₹12+ LPA</option>
                 <option value={20}>₹20+ LPA</option>
-                <option value={30}>₹30+ LPA</option>
               </select>
             </label>
 
@@ -191,7 +216,7 @@ export default function HeroSearch({
         <div className="trending-row">
           <span className="trending-label">
             <Sparkles size={13} />
-            Trending:
+            Quick filters:
           </span>
           <div className="trending-chips">
             {TRENDING_TAGS.map((tag) => (

@@ -18,10 +18,6 @@ import {
 import { formatRelativeTime, formatSalary } from '../utils/formatters';
 import CompanyLogo from './CompanyLogo';
 
-/**
- * Dedicated full-page Job Details view.
- * Clearly distinguishes enrolled-employer Direct Apply vs. live external company site apply.
- */
 export default function JobDetailPage({
   job,
   isSaved,
@@ -67,7 +63,7 @@ export default function JobDetailPage({
                     />
                   )}
                   <span className="dot-sep">•</span>
-                  <span>{job.industry || 'Technology'}</span>
+                  <span>{job.industry || 'General'}</span>
                 </div>
               </div>
             </div>
@@ -184,7 +180,6 @@ export default function JobDetailPage({
             )}
           </div>
         </article>
-
         <aside className="detail-page-sidebar">
           <div className="apply-sidebar-card">
             <h3>{isExternal ? 'Apply on Official Site' : 'Interested in this role?'}</h3>
@@ -255,12 +250,50 @@ export default function JobDetailPage({
             <div className="sidebar-divider" />
             <div className="sidebar-company-mini">
               <strong>About {job.company}</strong>
-              <span>{job.industry || 'Technology'}</span>
+              <span>{job.industry || 'General'}</span>
               {job.companySize && <span>{job.companySize}</span>}
               <span>{job.location}</span>
             </div>
           </div>
         </aside>
+      </div>
+
+      <div className="mobile-sticky-apply-bar">
+        <button
+          type="button"
+          className={`icon-btn bookmark-btn ${isSaved ? 'saved' : ''}`}
+          onClick={() => onToggleSave(job.id)}
+          aria-label={isSaved ? 'Remove bookmark' : 'Save job'}
+        >
+          <Bookmark size={20} fill={isSaved ? 'currentColor' : 'none'} />
+        </button>
+
+        {isExternal ? (
+          <a
+            href={job.externalApplyUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="btn btn-primary mobile-sticky-apply-cta"
+            style={{ textDecoration: 'none' }}
+          >
+            <ExternalLink size={15} />
+            <span>Apply on Company Site</span>
+          </a>
+        ) : isApplied ? (
+          <button type="button" className="btn btn-applied mobile-sticky-apply-cta" disabled>
+            <CheckCircle2 size={16} />
+            <span>Application Submitted</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="btn btn-primary mobile-sticky-apply-cta"
+            onClick={() => onApplyClick(job)}
+          >
+            <Send size={15} />
+            <span>Easy Apply</span>
+          </button>
+        )}
       </div>
     </section>
   );

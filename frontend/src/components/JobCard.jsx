@@ -14,10 +14,6 @@ import {
 import { formatRelativeTime, formatSalary } from '../utils/formatters';
 import CompanyLogo from './CompanyLogo';
 
-/**
- * Clean job summary card in the listings feed.
- * Uses real company logos when available and honest badges for external vs direct jobs.
- */
 export default function JobCard({ job, isSaved, isApplied, onOpen, onToggleSave }) {
   const handleSaveClick = (e) => {
     e.stopPropagation();
@@ -29,18 +25,7 @@ export default function JobCard({ job, isSaved, isApplied, onOpen, onToggleSave 
     job.salaryDisplay || formatSalary(job.salaryMinLPA, job.salaryMaxLPA).replace('₹', '');
 
   return (
-    <article
-      className="job-card"
-      onClick={() => onOpen(job)}
-      tabIndex={0}
-      role="button"
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          onOpen(job);
-        }
-      }}
-    >
+    <article className="job-card" onClick={() => onOpen(job)}>
       <div className="job-card-top">
         <CompanyLogo
           name={job.company}
@@ -50,9 +35,21 @@ export default function JobCard({ job, isSaved, isApplied, onOpen, onToggleSave 
         />
 
         <div className="job-card-heading">
-          <h3 className="job-card-title">{job.title}</h3>
+          <h3 className="job-card-title">
+            <a
+              href={`/jobs/${encodeURIComponent(job.id)}`}
+              className="job-card-title-link"
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                onOpen(job);
+              }}
+            >
+              {job.title}
+            </a>
+          </h3>
           <div className="job-card-company">
-            <span className="company-name-truncate">{job.company}</span>
+            <span className="company-name-wrap-text">{job.company}</span>
             {job.verified && (
               <BadgeCheck size={14} className="verified-icon" title="Verified by NextRole Admin" />
             )}
@@ -106,16 +103,16 @@ export default function JobCard({ job, isSaved, isApplied, onOpen, onToggleSave 
               Applied
             </span>
           ) : isExternal ? (
-            <span className="badge badge-enrolled">
-              <ExternalLink size={11} />
-              Live Feed
-            </span>
-          ) : job.activelyHiring ? (
             <span className="badge badge-hiring">
               <Zap size={11} />
-              Direct Apply
+              Hiring • Live Feed
             </span>
-          ) : null}
+          ) : (
+            <span className="badge badge-hiring">
+              <Zap size={11} />
+              Hiring • Direct Apply
+            </span>
+          )}
           <span className="badge badge-type">{job.jobType}</span>
         </div>
 
@@ -125,7 +122,15 @@ export default function JobCard({ job, isSaved, isApplied, onOpen, onToggleSave 
             {formatRelativeTime(job.postedAt)}
           </span>
           <span className="view-details-cue">
-            View details <ArrowRight size={13} />
+            {isExternal ? (
+              <>
+                Apply <ExternalLink size={12} />
+              </>
+            ) : (
+              <>
+                Details <ArrowRight size={13} />
+              </>
+            )}
           </span>
         </div>
       </div>

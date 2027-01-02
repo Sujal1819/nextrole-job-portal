@@ -95,7 +95,6 @@ export function fetchCompanies() {
   return request('/api/companies');
 }
 
-// Admin APIs (verified email matching ADMIN_EMAILS)
 export function fetchAdminOverview() {
   return request('/api/admin/overview');
 }
@@ -116,10 +115,6 @@ export function adminVerifyJob(jobId, verified) {
 
 export function adminSyncLiveJobs() {
   return request('/api/admin/sync', { method: 'POST' });
-}
-
-export function adminPurgeDemoJobs() {
-  return request('/api/admin/purge-demo', { method: 'POST' });
 }
 
 export function adminUpdateUserRole(uid, role) {

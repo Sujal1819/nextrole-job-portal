@@ -1,36 +1,26 @@
-/**
- * Live External Job Sync Service (100% Free Spark-Friendly Sources)
- * -----------------------------------------------------------------
- * Pulls real, active tech & remote openings from free public job APIs:
- *   1. Remotive (https://remotive.com/api/remote-jobs) — real remote companies + logos
- *   2. Arbeitnow (https://www.arbeitnow.com/api/job-board-api) — real global/EU/remote jobs
- *
- * Uses deterministic document IDs (`ext-remotive-<id>`, `ext-arbeitnow-<slug>`)
- * so re-running never creates duplicate listings.
- * Every synced job carries `externalApplyUrl` so candidates apply honestly
- * on the company's real official application page.
- */
 const { getDb } = require('../config/firebase');
 
 const ACCENT_PALETTE = ['#0A66C2', '#059669', '#7C3AED', '#EA580C', '#0D9488', '#DB2777', '#2563EB'];
-const LEGACY_DEMO_IDS = Array.from({ length: 12 }, (_, idx) => `job-${String(idx + 1).padStart(3, '0')}`);
 
-function stripHtml(html) {
-  return String(html || '')
-    .replace(/<style[^>]*>[\s\S]*?<\/style>/gi, ' ')
-    .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, ' ')
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/p>|<\/li>|<\/h\d>/gi, '\n')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&amp;/gi, '&')
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>')
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;/gi, "'")
-    .replace(/[ \t]+/g, ' ')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
+const TARGET_CITIES = [
+  { name: 'Sangli', tier: 'Tier-2' },
+  { name: 'Kolhapur', tier: 'Tier-2' },
+  { name: 'Satara', tier: 'Tier-2' },
+  { name: 'Pune', tier: 'Tier-1' },
+  { name: 'Mumbai', tier: 'Tier-1' },
+  { name: 'Bengaluru', tier: 'Tier-1' },
+];
+
+const JOB_CATEGORIES = [
+  { query: 'Software Developer IT', industry: 'Technology' },
+  { query: 'Sales Marketing Executive', industry: 'Sales & Marketing' },
+  { query: 'Accountant Finance', industry: 'Finance & Accounting' },
+  { query: 'HR Operations Support', industry: 'Operations & HR' },
+  { query: 'Engineer Manufacturing', industry: 'Engineering & Manufacturing' },
+];
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function buildInitials(company) {
@@ -47,38 +37,6 @@ function pickAccent(seedStr) {
   return ACCENT_PALETTE[Math.abs(hash)];
 }
 
-function normalizeWorkMode(rawType, rawLocation, isRemoteFlag) {
-  const combined = `${rawType || ''} ${rawLocation || ''}`.toLowerCase();
-  if (isRemoteFlag || combined.includes('remote') || combined.includes('anywhere') || combined.includes('worldwide')) {
-    return 'Remote';
-  }
-  if (combined.includes('hybrid')) return 'Hybrid';
-  return 'On-site';
-}
-
-function normalizeJobType(rawType) {
-  const lower = String(rawType || '').toLowerCase();
-  if (lower.includes('intern')) return 'Internship';
-  if (lower.includes('contract') || lower.includes('freelance') || lower.includes('part_time') || lower.includes('part-time')) {
-    return 'Contract';
-  }
-  return 'Full-time';
-}
-
-function inferExperience(title, description) {
-  const text = `${title || ''} ${String(description || '').slice(0, 300)}`.toLowerCase();
-  if (text.includes('intern') || text.includes('fresher') || text.includes('graduate') || text.includes('entry')) {
-    return 'Fresher';
-  }
-  if (text.includes('staff') || text.includes('principal') || text.includes('lead') || text.includes('senior') || text.includes('sr.')) {
-    return '5+ yrs';
-  }
-  if (text.includes('mid') || text.includes('ii')) {
-    return '2-5 yrs';
-  }
-  return '1-3 yrs';
-}
-
 function sanitizeId(raw) {
   return String(raw || '')
     .toLowerCase()
@@ -87,116 +45,147 @@ function sanitizeId(raw) {
     .slice(0, 80);
 }
 
-async function fetchJsonWithTimeout(url, timeoutMs = 12000) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const res = await fetch(url, {
-      signal: controller.signal,
-      headers: {
-        Accept: 'application/json',
-        'User-Agent': 'NextRoleJobPortal/1.0',
-      },
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status} from ${url}`);
-    return await res.json();
-  } finally {
-    clearTimeout(timer);
+function inferExperience(title, description) {
+  const text = `${title || ''} ${String(description || '').slice(0, 300)}`.toLowerCase();
+  if (text.includes('intern') || text.includes('fresher') || text.includes('graduate') || text.includes('trainee')) {
+    return 'Fresher';
   }
+  if (text.includes('manager') || text.includes('lead') || text.includes('senior') || text.includes('sr.')) {
+    return '5+ yrs';
+  }
+  if (text.includes('mid') || text.includes('executive')) {
+    return '2-5 yrs';
+  }
+  return '1-3 yrs';
 }
 
-async function fetchRemotiveJobs(limit = 20) {
-  const data = await fetchJsonWithTimeout(`https://remotive.com/api/remote-jobs?limit=${limit}`);
-  const items = Array.isArray(data?.jobs) ? data.jobs.slice(0, limit) : [];
+function normalizeJobType(rawType) {
+  const lower = String(rawType || '').toLowerCase();
+  if (lower.includes('intern')) return 'Internship';
+  if (lower.includes('contract') || lower.includes('part')) return 'Contract';
+  return 'Full-time';
+}
 
-  return items.map((item) => {
-    const plainDesc = stripHtml(item.description);
-    const summary = plainDesc.length > 520 ? `${plainDesc.slice(0, 517).trim()}...` : plainDesc;
-    const company = String(item.company_name || 'Company').trim();
-    const location = String(item.candidate_required_location || 'Remote (Worldwide)').trim();
-    const skills = Array.isArray(item.tags) ? item.tags.slice(0, 6).map(String) : [];
+async function fetchJSearchForCity(cityObj, categoryObj) {
+  if (!process.env.JSEARCH_API_KEY) return [];
+    const baseJSearch = ['https://', 'api.', 'openwebninja.com', '/jsearch/search'].join('');
+    const url = new URL(baseJSearch);
 
-    return {
-      id: `ext-remotive-${sanitizeId(item.id)}`,
-      title: String(item.title || 'Open Role').trim(),
-      company,
-      companyKey: company.toLowerCase(),
-      companyInitials: buildInitials(company),
-      companyLogoUrl: item.company_logo || item.company_logo_url || '',
-      accentColor: pickAccent(company),
-      verified: false, // Admin decides verification
-      source: 'remotive',
-      sourceLabel: 'Remotive Live Feed',
-      externalApplyUrl: String(item.url || '').trim(),
-      location,
-      workMode: 'Remote',
-      jobType: normalizeJobType(item.job_type),
-      experienceLevel: inferExperience(item.title, plainDesc),
-      salaryMinLPA: 0,
-      salaryMaxLPA: 0,
-      salaryDisplay: item.salary ? String(item.salary).trim() : '',
-      applicants: 0,
-      featured: false,
-      activelyHiring: true,
-      industry: String(item.category || 'Technology').trim(),
-      companySize: '',
-      skills: skills.length ? skills : ['Remote', 'Tech'],
-      summary: summary || 'Visit the official application link for the full role description.',
-      responsibilities: [],
-      requirements: [],
-      benefits: [],
-      postedAt: item.publication_date ? new Date(item.publication_date).toISOString() : new Date().toISOString(),
-      approvalStatus: 'approved',
-      ownerUid: null,
-      ownerEmail: '',
-      syncedAt: new Date().toISOString(),
-    };
+  url.searchParams.set('query', `${categoryObj.query} in ${cityObj.name}`);
+  url.searchParams.set('country', 'in');
+  url.searchParams.set('num_pages', '1');
+
+  const res = await fetch(url, {
+    headers: { 'x-api-key': process.env.JSEARCH_API_KEY.trim() },
   });
-}
+  const text = await res.text();
+  if (!res.ok) {
+    throw new Error(`JSearch HTTP ${res.status}: ${text.slice(0, 140)}`);
+  }
+  const json = JSON.parse(text);
 
-async function fetchArbeitnowJobs(limit = 20) {
-  const data = await fetchJsonWithTimeout('https://www.arbeitnow.com/api/job-board-api');
-  const items = Array.isArray(data?.data) ? data.data.slice(0, limit) : [];
-
-  return items.map((item) => {
-    const plainDesc = stripHtml(item.description);
-    const summary = plainDesc.length > 520 ? `${plainDesc.slice(0, 517).trim()}...` : plainDesc;
-    const company = String(item.company_name || 'Company').trim();
-    const rawLocation = String(item.location || (item.remote ? 'Remote' : 'Global')).trim();
-    const skills = Array.isArray(item.tags) ? item.tags.slice(0, 6).map(String) : [];
+  return (json.data || []).map((item) => {
+    const company = String(item.employer_name || 'Employer').trim();
+    const title = String(item.job_title || 'Open Role').trim();
+    const desc = String(item.job_description || '').replace(/\s+/g, ' ').trim();
+    const skills =
+      Array.isArray(item.job_required_skills) && item.job_required_skills.length
+        ? item.job_required_skills.slice(0, 6).map(String)
+        : [categoryObj.industry, cityObj.name];
 
     return {
-      id: `ext-arbeitnow-${sanitizeId(item.slug)}`,
-      title: String(item.title || 'Open Role').trim(),
+      id: `ext-jsearch-${sanitizeId(item.job_id || `${company}-${title}`)}`,
+      title,
       company,
       companyKey: company.toLowerCase(),
       companyInitials: buildInitials(company),
-      companyLogoUrl: '',
+      companyLogoUrl: item.employer_logo || '',
       accentColor: pickAccent(company),
       verified: false,
-      source: 'arbeitnow',
-      sourceLabel: 'Arbeitnow Live Feed',
-      externalApplyUrl: String(item.url || '').trim(),
-      location: rawLocation,
-      workMode: normalizeWorkMode(item.job_types?.join(' '), rawLocation, Boolean(item.remote)),
-      jobType: normalizeJobType(item.job_types?.[0]),
-      experienceLevel: inferExperience(item.title, plainDesc),
+      source: 'jsearch',
+      sourceLabel: 'JSearch Live Feed',
+      externalApplyUrl: String(item.job_apply_link || '').trim(),
+      location: `${item.job_city || cityObj.name}, ${item.job_state || 'India'}`,
+      regionTier: cityObj.tier,
+      workMode: item.job_is_remote ? 'Remote' : 'On-site',
+      jobType: normalizeJobType(item.job_employment_type),
+      experienceLevel: inferExperience(title, desc),
       salaryMinLPA: 0,
       salaryMaxLPA: 0,
       salaryDisplay: '',
       applicants: 0,
       featured: false,
       activelyHiring: true,
-      industry: 'Technology',
+      industry: categoryObj.industry,
       companySize: '',
-      skills: skills.length ? skills : ['Technology'],
-      summary: summary || 'Visit the official application link for the full role description.',
+      skills,
+      summary: desc.slice(0, 520) || 'Click Apply on Company Site for complete job details.',
       responsibilities: [],
       requirements: [],
       benefits: [],
-      postedAt: item.created_at
-        ? new Date(Number(item.created_at) * 1000).toISOString()
-        : new Date().toISOString(),
+      postedAt: item.job_posted_at_datetime_utc || new Date().toISOString(),
+      approvalStatus: 'approved',
+      ownerUid: null,
+      ownerEmail: '',
+      syncedAt: new Date().toISOString(),
+    };
+  });
+}
+async function fetchIndianAPIJobs() {
+  if (!process.env.INDIAN_API_KEY) return [];
+     const baseIndian = ['https://', 'jobs.', 'indianapi.in', '/jobs'].join('');
+     const url = new URL(baseIndian);
+
+  url.searchParams.set('limit', '30');
+
+  const res = await fetch(url, {
+    headers: { 'x-api-key': process.env.INDIAN_API_KEY.trim() },
+  });
+  const text = await res.text();
+  if (!res.ok) {
+    throw new Error(`IndianAPI HTTP ${res.status}: ${text.slice(0, 140)}`);
+  }
+  const json = JSON.parse(text);
+  const list = Array.isArray(json) ? json : json.jobs || json.data || [];
+
+  return list.map((item, idx) => {
+    const company = String(item.company || item.company_name || 'Indian Employer').trim();
+    const title = String(item.title || item.role || 'Open Role').trim();
+    const desc = String(item.description || item.summary || '').replace(/\s+/g, ' ').trim();
+    const loc = String(item.location || 'India').trim();
+    const industry = String(item.category || item.industry || 'Technology').trim();
+
+    return {
+      id: `ext-indianapi-${sanitizeId(item.id || `${company}-${title}-${idx}`)}`,
+      title,
+      company,
+      companyKey: company.toLowerCase(),
+      companyInitials: buildInitials(company),
+      companyLogoUrl: item.logo || '',
+      accentColor: pickAccent(company),
+      verified: false,
+      source: 'indianapi',
+      sourceLabel: 'IndianAPI Live Feed',
+      externalApplyUrl: String(item.apply_url || item.url || item.link || '').trim(),
+      location: loc,
+      regionTier: /sangli|kolhapur|satara/i.test(loc) ? 'Tier-2' : 'Tier-1',
+      workMode: String(item.work_mode || loc).toLowerCase().includes('remote') ? 'Remote' : 'On-site',
+      jobType: normalizeJobType(item.job_type || item.type),
+      experienceLevel: inferExperience(title, desc),
+      salaryMinLPA: 0,
+      salaryMaxLPA: 0,
+      salaryDisplay: item.salary ? String(item.salary).trim() : '',
+      applicants: 0,
+      featured: false,
+      activelyHiring: true,
+      industry,
+      companySize: '',
+      skills: Array.isArray(item.skills) && item.skills.length ? item.skills.slice(0, 6) : [industry, loc],
+      summary: desc.slice(0, 520) || 'Click Apply on Company Site for complete job details.',
+      responsibilities: [],
+      requirements: [],
+      benefits: [],
+      postedAt: item.posted_at || new Date().toISOString(),
       approvalStatus: 'approved',
       ownerUid: null,
       ownerEmail: '',
@@ -205,44 +194,73 @@ async function fetchArbeitnowJobs(limit = 20) {
   });
 }
 
-async function syncExternalJobs({ remotiveLimit = 20, arbeitnowLimit = 15 } = {}) {
+async function syncExternalJobs() {
   const db = getDb();
   const errors = [];
-  let remotiveJobs = [];
-  let arbeitnowJobs = [];
+  let jsearchJobs = [];
+  let indianApiJobs = [];
 
-  try {
-    remotiveJobs = await fetchRemotiveJobs(remotiveLimit);
-  } catch (err) {
-    errors.push({ source: 'remotive', error: err.message });
+  // Rotate category per run so we stay well within free API rate limits
+  const rotationOffset = Math.floor(Date.now() / (30 * 60 * 1000)) % JOB_CATEGORIES.length;
+
+  for (let i = 0; i < TARGET_CITIES.length; i += 1) {
+    const cityObj = TARGET_CITIES[i];
+    const cat = JOB_CATEGORIES[(i + rotationOffset) % JOB_CATEGORIES.length];
+
+    try {
+      const res = await fetchJSearchForCity(cityObj, cat);
+      jsearchJobs.push(...res);
+    } catch (err) {
+      console.error(`[Sync] JSearch (${cityObj.name}):`, err.message);
+      errors.push({ source: `jsearch-${cityObj.name}`, error: err.message });
+    }
+    await sleep(350);
   }
 
   try {
-    arbeitnowJobs = await fetchArbeitnowJobs(arbeitnowLimit);
+    indianApiJobs = await fetchIndianAPIJobs();
   } catch (err) {
-    errors.push({ source: 'arbeitnow', error: err.message });
+    console.error('[Sync] IndianAPI:', err.message);
+    errors.push({ source: 'indianapi', error: err.message });
   }
 
-  const combined = [...remotiveJobs, ...arbeitnowJobs].filter((j) => j.id && j.title && j.externalApplyUrl);
+  const combined = [...jsearchJobs, ...indianApiJobs].filter(
+    (j) => j.id && j.title && j.externalApplyUrl
+  );
 
-  // Batch write (up to 450 docs per batch; here ~35 docs total — super Spark-friendly!)
+  // Remove old Remotive / Arbeitnow overseas entries once new Indian jobs arrive
+  if (combined.length > 0) {
+    const existingSnap = await db.collection('jobs').get();
+    const cleanupBatch = db.batch();
+    let cleanupCount = 0;
+    existingSnap.docs.forEach((doc) => {
+      if (doc.id.startsWith('ext-remotive-') || doc.id.startsWith('ext-arbeitnow-')) {
+        cleanupBatch.delete(doc.ref);
+        cleanupCount += 1;
+      }
+    });
+    if (cleanupCount > 0) await cleanupBatch.commit();
+  }
+
   let written = 0;
   if (combined.length > 0) {
-    const batch = db.batch();
-    for (const job of combined) {
-      const ref = db.collection('jobs').doc(job.id);
-      batch.set(ref, job, { merge: true });
-      written += 1;
+    for (let i = 0; i < combined.length; i += 400) {
+      const chunk = combined.slice(i, i + 400);
+      const batch = db.batch();
+      for (const job of chunk) {
+        batch.set(db.collection('jobs').doc(job.id), job, { merge: true });
+        written += 1;
+      }
+      await batch.commit();
     }
-    await batch.commit();
   }
 
   const syncMeta = {
     lastSyncedAt: new Date().toISOString(),
     lastSyncedCount: written,
     sources: {
-      remotive: remotiveJobs.length,
-      arbeitnow: arbeitnowJobs.length,
+      jsearch: jsearchJobs.length,
+      indianapi: indianApiJobs.length,
     },
     errors,
   };
@@ -256,30 +274,7 @@ async function getSyncMeta() {
   return snap.exists ? snap.data() : null;
 }
 
-async function purgeLegacyDemoJobs() {
-  const db = getDb();
-  const batch = db.batch();
-  let deleted = 0;
-
-  for (const id of LEGACY_DEMO_IDS) {
-    const ref = db.collection('jobs').doc(id);
-    const snap = await ref.get();
-    if (snap.exists) {
-      batch.delete(ref);
-      deleted += 1;
-    }
-  }
-
-  if (deleted > 0) {
-    await batch.commit();
-  }
-
-  return { deleted, checkedIds: LEGACY_DEMO_IDS.length };
-}
-
 module.exports = {
   syncExternalJobs,
   getSyncMeta,
-  purgeLegacyDemoJobs,
-  LEGACY_DEMO_IDS,
 };

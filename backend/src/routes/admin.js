@@ -1,14 +1,12 @@
 const express = require('express');
 const { getDb } = require('../config/firebase');
 const { requireAuth, requireAdmin } = require('../middleware/auth');
-const { syncExternalJobs, getSyncMeta, purgeLegacyDemoJobs } = require('../services/jobSync');
+const { syncExternalJobs, getSyncMeta } = require('../services/jobSync');
 
 const router = express.Router();
 
-// Protect all admin routes (verified email matching ADMIN_EMAILS)
 router.use(requireAuth, requireAdmin);
 
-// GET /api/admin/overview — full database snapshot + pending moderation queue + sync info
 router.get('/overview', async (_req, res, next) => {
   try {
     const db = getDb();
@@ -51,7 +49,6 @@ router.get('/overview', async (_req, res, next) => {
   }
 });
 
-// PATCH /api/admin/jobs/:id/approve — approve or reject submitted jobs
 router.patch('/jobs/:id/approve', async (req, res, next) => {
   try {
     const status = req.body?.status === 'rejected' ? 'rejected' : 'approved';
@@ -66,7 +63,6 @@ router.patch('/jobs/:id/approve', async (req, res, next) => {
   }
 });
 
-// PATCH /api/admin/jobs/:id/verify — toggle verified badge on a job
 router.patch('/jobs/:id/verify', async (req, res, next) => {
   try {
     const verified = Boolean(req.body?.verified);
@@ -80,13 +76,12 @@ router.patch('/jobs/:id/verify', async (req, res, next) => {
   }
 });
 
-// POST /api/admin/sync — manually pull latest real jobs from Remotive + Arbeitnow
 router.post('/sync', async (_req, res, next) => {
   try {
-    const result = await syncExternalJobs({ remotiveLimit: 20, arbeitnowLimit: 15 });
+    const result = await syncExternalJobs();
     res.json({
       ok: true,
-      message: `Synced ${result.lastSyncedCount} live jobs.`,
+      message: `Synced ${result.lastSyncedCount} live jobs (JSearch: ${result.sources.jsearch}, IndianAPI: ${result.sources.indianapi}).`,
       sync: result,
     });
   } catch (err) {
@@ -94,21 +89,6 @@ router.post('/sync', async (_req, res, next) => {
   }
 });
 
-// POST /api/admin/purge-demo — delete legacy seeded demo job docs (job-001..job-012)
-router.post('/purge-demo', async (_req, res, next) => {
-  try {
-    const result = await purgeLegacyDemoJobs();
-    res.json({
-      ok: true,
-      message: `Removed ${result.deleted} legacy demo job listing(s).`,
-      ...result,
-    });
-  } catch (err) {
-    next(err);
-  }
-});
-
-// PATCH /api/admin/users/:uid/role — change user role (candidate / company)
 router.patch('/users/:uid/role', async (req, res, next) => {
   try {
     const role = req.body.role === 'company' ? 'company' : 'candidate';
@@ -122,7 +102,6 @@ router.patch('/users/:uid/role', async (req, res, next) => {
   }
 });
 
-// PATCH /api/admin/users/:uid/verify — toggle verified company badge
 router.patch('/users/:uid/verify', async (req, res, next) => {
   try {
     const companyVerified = Boolean(req.body?.companyVerified);
@@ -136,7 +115,6 @@ router.patch('/users/:uid/verify', async (req, res, next) => {
   }
 });
 
-// DELETE /api/admin/:collection/:id — delete any record from users, jobs, or applications
 router.delete('/:collection/:id', async (req, res, next) => {
   try {
     const allowed = ['users', 'jobs', 'applications'];

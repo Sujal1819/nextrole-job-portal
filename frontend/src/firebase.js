@@ -1,6 +1,5 @@
 /**
- * Firebase Client SDK Setup (Google Sign-In + Phone OTP Verification)
- * Configure these variables in `frontend/.env` (local) or your hosting provider (Vercel/Netlify).
+ * Firebase Client SDK Setup (Google Sign-In + Email/Password + Optional Phone OTP)
  */
 import { initializeApp, getApps, getApp } from 'firebase/app';
 import {
@@ -8,6 +7,10 @@ import {
   GoogleAuthProvider,
   RecaptchaVerifier,
   signInWithPopup,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  updateProfile,
+  sendPasswordResetEmail,
   signInWithPhoneNumber,
   signOut,
   onAuthStateChanged,
@@ -45,6 +48,10 @@ export {
   googleProvider,
   RecaptchaVerifier,
   signInWithPopup,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  updateProfile,
+  sendPasswordResetEmail,
   signInWithPhoneNumber,
   signOut,
   onAuthStateChanged,

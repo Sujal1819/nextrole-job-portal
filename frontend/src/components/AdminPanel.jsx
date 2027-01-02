@@ -16,7 +16,6 @@ import {
   BadgeCheck,
   CloudDownload,
   Clock,
-  Sparkles,
 } from 'lucide-react';
 import { auth, googleProvider, signInWithPopup, signOut } from '../firebase';
 import {
@@ -24,7 +23,6 @@ import {
   adminApproveJob,
   adminVerifyJob,
   adminSyncLiveJobs,
-  adminPurgeDemoJobs,
   adminUpdateUserRole,
   adminVerifyCompany,
   adminDeleteRecord,
@@ -35,7 +33,6 @@ export default function AdminPanel({ authUser, onExitAdmin, showToast }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
-  const [purging, setPurging] = useState(false);
   const [deniedError, setDeniedError] = useState('');
   const [activeCollection, setActiveCollection] = useState('pending');
   const [searchTerm, setSearchTerm] = useState('');
@@ -86,22 +83,6 @@ export default function AdminPanel({ authUser, onExitAdmin, showToast }) {
       showToast?.(err.message || 'Sync failed.', 'error');
     } finally {
       setSyncing(false);
-    }
-  };
-
-  const handlePurgeDemo = async () => {
-    if (!window.confirm('Delete all legacy seeded demo jobs (job-001 through job-012) from Firestore?')) {
-      return;
-    }
-    setPurging(true);
-    try {
-      const res = await adminPurgeDemoJobs();
-      showToast?.(res.message || 'Removed demo jobs.');
-      await fetchAdminData();
-    } catch (err) {
-      showToast?.(err.message || 'Purge failed.', 'error');
-    } finally {
-      setPurging(false);
     }
   };
 
@@ -156,7 +137,6 @@ export default function AdminPanel({ authUser, onExitAdmin, showToast }) {
       showToast?.(err.message, 'error');
     }
   };
-
   if (!authUser || deniedError) {
     return (
       <div className="admin-login-wrap">
@@ -276,16 +256,7 @@ export default function AdminPanel({ authUser, onExitAdmin, showToast }) {
             className="btn btn-primary btn-sm"
           >
             <CloudDownload size={14} />
-            {syncing ? 'Syncing...' : 'Sync Real Jobs'}
-          </button>
-          <button
-            type="button"
-            onClick={handlePurgeDemo}
-            disabled={purging}
-            className="btn btn-secondary btn-sm"
-          >
-            <Sparkles size={14} />
-            {purging ? 'Cleaning...' : 'Purge Demo Jobs'}
+            {syncing ? 'Syncing Regional & MNC Jobs...' : 'Sync Real Jobs'}
           </button>
           <button type="button" onClick={fetchAdminData} className="btn btn-secondary btn-sm">
             <RefreshCw size={14} /> Refresh
@@ -311,7 +282,7 @@ export default function AdminPanel({ authUser, onExitAdmin, showToast }) {
             <span>
               <strong>Live Job Feed Sync:</strong>{' '}
               {data.liveSync.lastSyncedAt
-                ? `Last synced ${formatRelativeTime(data.liveSync.lastSyncedAt)} (${data.liveSync.lastSyncedCount || 0} jobs • Remotive: ${data.liveSync.sources?.remotive || 0}, Arbeitnow: ${data.liveSync.sources?.arbeitnow || 0})`
+                ? `Last synced ${formatRelativeTime(data.liveSync.lastSyncedAt)} (${data.liveSync.lastSyncedCount || 0} jobs • JSearch: ${data.liveSync.sources?.jsearch || 0}, IndianAPI: ${data.liveSync.sources?.indianapi || 0})`
                 : 'Not synced yet. Click "Sync Real Jobs" to pull live company listings.'}
             </span>
           </div>
@@ -346,7 +317,6 @@ export default function AdminPanel({ authUser, onExitAdmin, showToast }) {
             />
           </div>
         )}
-
         <div className="admin-panel-box">
           <div className="admin-toolbar">
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -413,13 +383,9 @@ export default function AdminPanel({ authUser, onExitAdmin, showToast }) {
                           {item.company} • {item.location} • {item.sourceLabel || item.source || 'employer'}
                         </div>
                         <div style={{ fontSize: 11, marginTop: 4, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                          <span className="badge badge-type">
-                            {item.approvalStatus || 'approved'}
-                          </span>
+                          <span className="badge badge-type">{item.approvalStatus || 'approved'}</span>
                           {item.verified && <span className="badge badge-applied">Verified</span>}
-                          {item.externalApplyUrl && (
-                            <span className="badge badge-enrolled">External Feed</span>
-                          )}
+                          {item.externalApplyUrl && <span className="badge badge-enrolled">External Feed</span>}
                         </div>
                       </>
                     )}

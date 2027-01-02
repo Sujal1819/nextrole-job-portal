@@ -1,23 +1,21 @@
 import React, { useState } from 'react';
-import { X, Plus, Loader2 } from 'lucide-react';
+import { X, Plus, Loader2, Building2 } from 'lucide-react';
 
-/**
- * Recruiter "Post a Job" Modal
- * Automatically pre-fills company name & industry if user is enrolled as a company.
- */
-export default function PostJobModal({ profile, onClose, onCreate }) {
+export default function PostJobModal({ profile, onClose, onCreate, onOpenProfile }) {
+  const isEnrolledCompany = profile?.role === 'company' && Boolean(profile?.companyName?.trim());
+
   const [form, setForm] = useState({
     title: '',
-    company: profile?.role === 'company' ? profile.companyName || '' : '',
-    location: profile?.role === 'company' ? profile.companyLocation || '' : '',
+    company: isEnrolledCompany ? profile.companyName : '',
+    location: isEnrolledCompany ? profile.companyLocation || '' : '',
     workMode: 'Hybrid',
     jobType: 'Full-time',
     experienceLevel: '1-3 yrs',
-    salaryMinLPA: '8',
-    salaryMaxLPA: '14',
-    industry: profile?.role === 'company' ? profile.companyIndustry || 'Technology' : 'Technology',
-    companySize: profile?.role === 'company' ? profile.companySize || 'Growing Team' : 'Growing Team',
-    skills: 'React.js, Node.js, Firebase',
+    salaryMinLPA: '4',
+    salaryMaxLPA: '8',
+    industry: isEnrolledCompany ? profile.companyIndustry || 'Technology' : 'Technology',
+    companySize: isEnrolledCompany ? profile.companySize || 'Growing Team' : 'Growing Team',
+    skills: '',
     summary: '',
     responsibilitiesText: '',
     requirementsText: '',
@@ -33,8 +31,27 @@ export default function PostJobModal({ profile, onClose, onCreate }) {
   const handleFormSubmit = async (e) => {
     e.preventDefault();
     setError('');
-    setSubmitting(true);
 
+    if (form.title.trim().length < 4) {
+      setError('Please enter a clear job title (at least 4 characters).');
+      return;
+    }
+    if (form.company.trim().length < 2) {
+      setError('Please enter your official company or organization name.');
+      return;
+    }
+    if (form.summary.trim().length < 25) {
+      setError('Please write a detailed role summary (at least 25 characters) so candidates understand the work.');
+      return;
+    }
+    const minSal = Number(form.salaryMinLPA) || 0;
+    const maxSal = Number(form.salaryMaxLPA) || 0;
+    if (minSal > 0 && maxSal > 0 && minSal > maxSal) {
+      setError('Minimum salary cannot be greater than maximum salary.');
+      return;
+    }
+
+    setSubmitting(true);
     try {
       await onCreate({
         title: form.title,
@@ -43,8 +60,8 @@ export default function PostJobModal({ profile, onClose, onCreate }) {
         workMode: form.workMode,
         jobType: form.jobType,
         experienceLevel: form.experienceLevel,
-        salaryMinLPA: Number(form.salaryMinLPA) || 0,
-        salaryMaxLPA: Number(form.salaryMaxLPA) || 0,
+        salaryMinLPA: minSal,
+        salaryMaxLPA: maxSal,
         industry: form.industry,
         companySize: form.companySize,
         skills: form.skills
@@ -67,7 +84,6 @@ export default function PostJobModal({ profile, onClose, onCreate }) {
       setSubmitting(false);
     }
   };
-
   return (
     <div className="modal-overlay" onClick={onClose}>
       <div
@@ -79,9 +95,9 @@ export default function PostJobModal({ profile, onClose, onCreate }) {
       >
         <div className="modal-header">
           <div>
-            <h2 id="post-job-title">Post a New Job</h2>
+            <h2 id="post-job-title">Post a New Job Opening</h2>
             <p className="modal-subtitle">
-              All candidate applications will be delivered straight to your Company Hub.
+              Hiring for your business or team? Candidate applications arrive directly in your Company Hub.
             </p>
           </div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Close modal">
@@ -90,6 +106,30 @@ export default function PostJobModal({ profile, onClose, onCreate }) {
         </div>
 
         <form onSubmit={handleFormSubmit} className="modal-form">
+          {!isEnrolledCompany && (
+            <div className="info-banner">
+              <Building2 size={16} />
+              <div>
+                <strong>Employer Tip:</strong> Enroll your organization in{' '}
+                {onOpenProfile ? (
+                  <button
+                    type="button"
+                    className="inline-reset-btn"
+                    onClick={() => {
+                      onClose();
+                      onOpenProfile();
+                    }}
+                  >
+                    My Profile → Company Account
+                  </button>
+                ) : (
+                  <span>My Profile → Company Account</span>
+                )}{' '}
+                to get an <strong>Enrolled</strong> badge and auto-fill company details.
+              </div>
+            </div>
+          )}
+
           {error && <div className="form-error">{error}</div>}
 
           <div className="form-grid-2">
@@ -99,7 +139,7 @@ export default function PostJobModal({ profile, onClose, onCreate }) {
                 type="text"
                 name="title"
                 required
-                placeholder="e.g. Junior React Developer"
+                placeholder="e.g. Sales Executive / React Developer"
                 value={form.title}
                 onChange={handleChange}
               />
@@ -111,7 +151,7 @@ export default function PostJobModal({ profile, onClose, onCreate }) {
                 type="text"
                 name="company"
                 required
-                placeholder="e.g. Acme Tech"
+                placeholder="e.g. Insys Software Solutions"
                 value={form.company}
                 onChange={handleChange}
               />
@@ -125,7 +165,7 @@ export default function PostJobModal({ profile, onClose, onCreate }) {
                 type="text"
                 name="location"
                 required
-                placeholder="Bengaluru / Remote"
+                placeholder="Sangli / Pune / Remote"
                 value={form.location}
                 onChange={handleChange}
               />
@@ -134,9 +174,9 @@ export default function PostJobModal({ profile, onClose, onCreate }) {
             <label className="form-field">
               <span>Work Mode</span>
               <select name="workMode" value={form.workMode} onChange={handleChange}>
-                <option value="Remote">Remote</option>
-                <option value="Hybrid">Hybrid</option>
                 <option value="On-site">On-site</option>
+                <option value="Hybrid">Hybrid</option>
+                <option value="Remote">Remote</option>
               </select>
             </label>
 
@@ -191,22 +231,22 @@ export default function PostJobModal({ profile, onClose, onCreate }) {
 
           <div className="form-grid-2">
             <label className="form-field">
-              <span>Industry</span>
-              <input
-                type="text"
-                name="industry"
-                placeholder="Fintech, SaaS, E-commerce..."
-                value={form.industry}
-                onChange={handleChange}
-              />
+              <span>Department / Category</span>
+              <select name="industry" value={form.industry} onChange={handleChange}>
+                <option value="Technology">Technology</option>
+                <option value="Sales & Marketing">Sales &amp; Marketing</option>
+                <option value="Finance & Accounting">Finance &amp; Accounting</option>
+                <option value="Operations & HR">Operations &amp; HR</option>
+                <option value="Engineering & Manufacturing">Engineering &amp; Manufacturing</option>
+              </select>
             </label>
 
             <label className="form-field">
-              <span>Skills (comma separated)</span>
+              <span>Key Skills (comma separated)</span>
               <input
                 type="text"
                 name="skills"
-                placeholder="React.js, Node.js, Firebase"
+                placeholder="Communication, Excel, React.js..."
                 value={form.skills}
                 onChange={handleChange}
               />
@@ -214,12 +254,12 @@ export default function PostJobModal({ profile, onClose, onCreate }) {
           </div>
 
           <label className="form-field">
-            <span>Role Summary *</span>
+            <span>Role Summary * (minimum 25 characters)</span>
             <textarea
               name="summary"
               required
               rows={3}
-              placeholder="Briefly describe what the candidate will work on..."
+              placeholder="Describe daily responsibilities, team, and ideal candidate..."
               value={form.summary}
               onChange={handleChange}
             />
@@ -231,7 +271,7 @@ export default function PostJobModal({ profile, onClose, onCreate }) {
               <textarea
                 name="responsibilitiesText"
                 rows={3}
-                placeholder={'Build responsive React screens\nConnect Node.js APIs'}
+                placeholder={'Manage client follow-ups\nCoordinate with operations team'}
                 value={form.responsibilitiesText}
                 onChange={handleChange}
               />
@@ -242,7 +282,7 @@ export default function PostJobModal({ profile, onClose, onCreate }) {
               <textarea
                 name="requirementsText"
                 rows={3}
-                placeholder={'Good basics of HTML, CSS, JS\nFamiliarity with Git'}
+                placeholder={'Graduate in any stream\nGood communication skills'}
                 value={form.requirementsText}
                 onChange={handleChange}
               />
@@ -255,7 +295,7 @@ export default function PostJobModal({ profile, onClose, onCreate }) {
             </button>
             <button type="submit" className="btn btn-primary" disabled={submitting}>
               {submitting ? <Loader2 size={15} className="spin" /> : <Plus size={15} />}
-              <span>{submitting ? 'Publishing...' : 'Publish Job'}</span>
+              <span>{submitting ? 'Publishing...' : 'Submit Job'}</span>
             </button>
           </div>
         </form>
