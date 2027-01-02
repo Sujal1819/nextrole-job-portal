@@ -42,9 +42,11 @@ export default function AdminPanel({ authUser, onExitAdmin, showToast }) {
     if (!auth?.currentUser) return;
     setLoading(true);
     setDeniedError('');
-    try {
+        try {
+      await auth.currentUser.getIdToken(true);
       const json = await fetchAdminOverview();
       setData(json);
+
     } catch (err) {
       setDeniedError(err.message || 'Admin access denied.');
       setData(null);

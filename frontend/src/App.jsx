@@ -151,13 +151,14 @@ export default function App() {
   });
 }, []);
 
-  useEffect(() => {
-  if (window.location.hash && window.location.hash.startsWith('#')) {
-    const cleanPath = `/${window.location.hash.slice(1).replace(/^\/+/, '')}`;
-    window.history.replaceState(null, '', cleanPath);
-    navigate(cleanPath, { replace: true });
-  }
-}, [navigate]);
+    useEffect(() => {
+    if (window.location.hash && window.location.hash.startsWith('#')) {
+      const cleanPath = `/${window.location.hash.slice(1).replace(/^\/+/, '')}`;
+      navigate(cleanPath, { replace: true });
+    }
+  }, [navigate]);
+
+
 
 
 
@@ -488,7 +489,7 @@ export default function App() {
 
   const canDeleteJob = (job) => Boolean(authUser && job.ownerUid && job.ownerUid === authUser.uid);
 
-  if (location.pathname === '/admin') {
+   if (location.pathname === '/admin' || location.hash === '#admin') {
     return (
       <AdminPanel
         authUser={authUser}
