@@ -77,8 +77,9 @@ app.use((err, _req, res, _next) => {
     console.error('API Error:', err.message);
   }
   res.status(status).json({
-    error: status === 500 ? 'Internal server error.' : err.message,
+    error: err.message || 'Internal server error.',
   });
+
 });
 
 // Only bind port when NOT running inside Vercel Serverless Functions

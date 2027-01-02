@@ -7,6 +7,13 @@ const router = express.Router();
 
 router.use(requireAuth, requireAdmin);
 
+function toMillis(val) {
+  if (!val) return 0;
+  if (typeof val.toMillis === 'function') return val.toMillis();
+  const parsed = new Date(val).getTime();
+  return Number.isNaN(parsed) ? 0 : parsed;
+}
+
 router.get('/overview', async (_req, res, next) => {
   try {
     const db = getDb();
@@ -14,16 +21,16 @@ router.get('/overview', async (_req, res, next) => {
       db.collection('users').get(),
       db.collection('jobs').get(),
       db.collection('applications').get(),
-      getSyncMeta(),
+      getSyncMeta().catch(() => null),
     ]);
 
     const users = usersSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
     const jobs = jobsSnap.docs
       .map((d) => ({ id: d.id, ...d.data() }))
-      .sort((a, b) => new Date(b.postedAt || 0) - new Date(a.postedAt || 0));
+      .sort((a, b) => toMillis(b.postedAt) - toMillis(a.postedAt));
     const applications = appsSnap.docs
       .map((d) => ({ id: d.id, ...d.data() }))
-      .sort((a, b) => new Date(b.appliedAt || 0) - new Date(a.appliedAt || 0));
+      .sort((a, b) => toMillis(b.appliedAt) - toMillis(a.appliedAt));
 
     const pendingJobs = jobs.filter((j) => j.approvalStatus === 'pending');
     const externalJobs = jobs.filter((j) => Boolean(j.externalApplyUrl));
@@ -78,7 +85,7 @@ router.patch('/jobs/:id/verify', async (req, res, next) => {
 
 router.post('/sync', async (_req, res, next) => {
   try {
-    const result = await syncExternalJobs();
+    const result = await syncExternalJobs({ forceJSearch: true });
     res.json({
       ok: true,
       message: `Synced ${result.lastSyncedCount} live jobs (JSearch: ${result.sources.jsearch}, IndianAPI: ${result.sources.indianapi}).`,
